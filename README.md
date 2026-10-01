@@ -116,8 +116,10 @@ finance [--once] [--period ytd] [--preset all|overview|spending|wealth|review] [
 | Keys | Action |
 | --- | --- |
 | ↑↓ | Select a transaction |
-| ↵ | Details (copy as new, delete) |
+| ↵ | Details (edit, copy as new, delete) |
 | `a` | Add a transaction (autofills from the payee) |
+| `e` | Edit the selected transaction: postings, splits, budget lines, tags and metadata |
+| `E` | Edit it as text in `$VISUAL` / `$EDITOR` |
 | `v` | Mark the selected transaction reviewed |
 | ←→ | Change period |
 | `1`–`0` | Toggle cards |

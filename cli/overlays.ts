@@ -1,12 +1,17 @@
 /**
  * Keyboard-driven overlays: the cards menu, a transaction's detail,
- * confirmations and the add-transaction form. Each renders lines for a width
+ * confirmations and the transaction editor. Each renders lines for a width
  * and consumes keys; the app draws it over the dashboard.
  */
 
-import { autofillFromPayee, buildTransactionText, FormContext, initialValues, validateValues, Values } from '../src/form-logic';
+import {
+  accountSuggestions, autofillFromPayee, balancingAmount, buildTransactionText, FormContext, initialValues,
+  lineLabel, linesAreUntouched, makeLine, makeMetaRow, metadataValueSuggestions, validateValues, Values,
+} from '../src/form-logic';
+import type { Operation } from '../src/modals';
+import { Commentline, EnhancedTransaction } from '../src/parser';
 import { TxRow } from '../src/finance/model';
-import { TransactionCache } from '../src/parser';
+import type { TransactionCache } from '../src/parser';
 import { ISettings } from '../src/settings';
 import { emptyTransaction, TxType } from '../src/transaction-utils';
 import { CARDS, PRESETS, Visibility } from './cards';
@@ -91,7 +96,7 @@ export class Confirm implements Overlay {
 
 // ------------------------------------------------------------------ detail
 
-export type DetailAction = 'review' | 'delete' | 'clone';
+export type DetailAction = 'review' | 'edit' | 'raw' | 'delete' | 'clone';
 
 /** The transaction as written in the file, with its actions. */
 export class TxDetail implements Overlay {
@@ -103,7 +108,7 @@ export class TxDetail implements Overlay {
     const w = Math.min(width, 96);
     const r = this.row;
     const text = r.tx.block.block.split('\n').map((l) => fg(C.text, l.replace(/\t/g, '    ')));
-    const keys = [r.unreviewed ? 'v reviewed' : '', 'c copy as new', 'd delete', 'esc close'].filter(Boolean)
+    const keys = [r.unreviewed ? 'v reviewed' : '', 'e edit', 'E in $EDITOR', 'c copy as new', 'd delete', 'esc close'].filter(Boolean)
       .map((k) => { const [key, ...rest] = k.split(' '); return `${inverse(` ${key} `)} ${rest.join(' ')}`; }).join('  ');
     const head = `${bold(r.payee)}  ${dim(shortDate(r.date))}  ${money(r.account.startsWith('Income') ? -r.amount : r.amount, true)}${r.unreviewed ? `  ${fg(C.spent, '● unreviewed')}` : ''}`;
     return box('TRANSACTION', [head, dim(`line ${r.tx.block.firstLine + 1}`), '', ...text, '', keys], w);
@@ -112,6 +117,8 @@ export class TxDetail implements Overlay {
   key(k: string): KeyResult {
     if (k === ESC || k === 'q' || ENTER.includes(k)) return 'close';
     if (k === 'v' && this.row.unreviewed) this.action = 'review';
+    else if (k === 'e') this.action = 'edit';
+    else if (k === 'E') this.action = 'raw';
     else if (k === 'd') this.action = 'delete';
     else if (k === 'c') this.action = 'clone';
     else return;
@@ -119,200 +126,294 @@ export class TxDetail implements Overlay {
   }
 }
 
-// ------------------------------------------------------------------ add form
 
-type FieldId = 'type' | 'date' | 'payee' | 'amount' | 'account' | 'from' | 'note';
+// ------------------------------------------------------------------ transaction editor
+
+type Field =
+  | { kind: 'type' }
+  | { kind: 'date' }
+  | { kind: 'payee' }
+  | { kind: 'account'; i: number }
+  | { kind: 'amount'; i: number }
+  | { kind: 'note' }
+  | { kind: 'meta'; j: number };
+
 const TYPES: TxType[] = ['expense', 'income', 'transfer'];
 
-const LABELS: Record<TxType, Record<'account' | 'from', string>> = {
-  expense: { account: 'Category', from: 'Paid from' },
-  income: { account: 'Deposit to', from: 'Income from' },
-  transfer: { account: 'To', from: 'From' },
-};
+const same = (a: Field, b: Field): boolean =>
+  a.kind === b.kind && (a as { i?: number }).i === (b as { i?: number }).i && (a as { j?: number }).j === (b as { j?: number }).j;
 
-export interface AddInit {
+export interface QuickInit {
   type?: TxType;
   payee?: string;
-  amount?: string;
-  account?: string;
-  from?: string;
+}
+
+/** Ranks matches: exact, prefix, a word or account segment starting with the query, then anything containing it. */
+function rankMatches(pool: string[], query: string, n = 5): string[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return pool.slice(0, n);
+  const words = q.split(/\s+/);
+  const rank = (p: string) => { const l = p.toLowerCase(); return l === q ? 0 : l.startsWith(q) ? 1 : l.split(/[:\s]/).some((part) => part.startsWith(q)) ? 2 : 3; };
+  return pool.filter((p) => { const l = p.toLowerCase(); return words.every((w) => l.includes(w)); })
+    .map((p, i) => ({ p, i, r: rank(p) })).sort((a, b) => a.r - b.r || a.i - b.i).slice(0, n).map((x) => x.p);
 }
 
 /**
- * Quick add: type, date, payee, amount, the two accounts and a note. Typing a
- * known payee fills the rest from its last transaction, like the Obsidian
- * form. Enter on the last field (or ctrl-s) shows the transaction as it will
- * be written, then saves.
+ * Adds, edits or copies a transaction with the plugin's own form logic, so
+ * what it writes is what the Obsidian form would write: every posting
+ * (splits and budget lines), tags and metadata, and a note on the first
+ * posting. Postings, metadata lines and comments it doesn't touch are kept
+ * as they were in the file.
  */
-export class AddForm implements Overlay {
-  private at: number;
-  private f: Record<Exclude<FieldId, 'type'>, string>;
-  private type: TxType;
+export class TxForm implements Overlay {
+  private values: Values;
+  private leading: Commentline[];
+  private at = 0;
   private pick = 0;
-  private autofilled = '';
   private error = '';
+  private autofilled = '';
+  private reviewing = false;
+  /** Raw text of each metadata row, so "key:" can be typed before its value. */
+  private metaText = new Map<number, string>();
   /** The text that will be written; set once validated. */
   text?: string;
-  date = '';
-  private reviewing = false;
 
-  private readonly ids: FieldId[] = ['type', 'date', 'payee', 'amount', 'account', 'from', 'note'];
-
-  constructor(private cache: TransactionCache, private settings: ISettings, today: string, init: AddInit = {}) {
-    this.type = init.type ?? 'expense';
-    this.f = { date: today, payee: init.payee ?? '', amount: init.amount ?? '', account: init.account ?? '', from: init.from ?? '', note: '' };
-    this.at = init.payee ? 3 : 2;
-    if (init.payee) this.autofill();
+  constructor(private cache: TransactionCache, private settings: ISettings, readonly operation: Operation, readonly original?: EnhancedTransaction, init: QuickInit = {}) {
+    const { values, leadingComments } = initialValues(this.ctx(), operation === 'new' ? { txType: init.type, payee: init.payee } : undefined);
+    this.values = values;
+    this.leading = leadingComments;
+    for (const row of values.metadata) this.metaText.set(row.id, row.value ? `${row.key}: ${row.value}` : row.key);
+    if (operation === 'new' && init.payee) {
+      this.autofill();
+      this.at = this.fields().findIndex((f) => f.kind === 'amount');
+    } else if (operation === 'new') this.at = 2;
+    else this.at = 3;
   }
 
-  private get id(): FieldId {
-    return this.ids[this.at];
+  get date(): string {
+    return this.values.date;
   }
 
   private ctx(): FormContext {
-    return { operation: 'new', settings: this.settings, txCache: this.cache, initialState: emptyTransaction };
+    return { operation: this.operation, settings: this.settings, txCache: this.cache, initialState: this.original ?? emptyTransaction };
   }
 
-  /** Suggestions for the focused text field. */
-  private suggestions(): string[] {
-    const q = this.id === 'type' ? '' : this.f[this.id as Exclude<FieldId, 'type'>].toLowerCase();
-    let pool: string[] = [];
-    if (this.id === 'payee') pool = this.cache.payees;
-    else if (this.id === 'account' || this.id === 'from') {
-      const c = this.cache;
-      const prefer = this.type === 'expense'
-        ? (this.id === 'account' ? c.expenseAccounts : [...c.assetAccounts, ...c.liabilityAccounts])
-        : this.type === 'income'
-          ? (this.id === 'account' ? [...c.assetAccounts, ...c.liabilityAccounts] : c.incomeAccounts)
-          : [...c.assetAccounts, ...c.liabilityAccounts];
-      const set = new Set(prefer);
-      const usable = c.accountsByUsage.filter((a) => !c.disallowedAccounts.includes(a));
-      pool = [...usable.filter((a) => set.has(a)), ...usable.filter((a) => !set.has(a))];
-    } else return [];
-    if (!q) return pool.slice(0, 5);
-    const words = q.split(/\s+/).filter(Boolean);
-    const rank = (p: string) => { const l = p.toLowerCase(); return l === q ? 0 : l.startsWith(q) ? 1 : l.split(/[:\s]/).some((part) => part.startsWith(q)) ? 2 : 3; };
-    return pool.filter((p) => { const l = p.toLowerCase(); return words.every((w) => l.includes(w)); })
-      .map((p, i) => ({ p, i, r: rank(p) })).sort((a, b) => a.r - b.r || a.i - b.i).slice(0, 5).map((x) => x.p);
+  private fields(): Field[] {
+    const f: Field[] = [{ kind: 'type' }, { kind: 'date' }, { kind: 'payee' }];
+    this.values.lines.forEach((_, i) => f.push({ kind: 'account', i }, { kind: 'amount', i }));
+    f.push({ kind: 'note' });
+    this.values.metadata.forEach((_, j) => f.push({ kind: 'meta', j }));
+    return f;
+  }
+
+  private get field(): Field {
+    const fs = this.fields();
+    this.at = Math.max(0, Math.min(this.at, fs.length - 1));
+    return fs[this.at];
+  }
+
+  private get(f: Field): string {
+    const v = this.values;
+    switch (f.kind) {
+      case 'type': return v.txType;
+      case 'date': return v.date;
+      case 'payee': return v.payee;
+      case 'account': return v.lines[f.i].account;
+      case 'amount': return v.lines[f.i].amount;
+      case 'note': return v.lines[0]?.comment ?? '';
+      case 'meta': { const row = v.metadata[f.j]; return this.metaText.get(row.id) ?? row.key; }
+    }
+  }
+
+  private set(f: Field, text: string): void {
+    const v = this.values;
+    switch (f.kind) {
+      case 'type': return;
+      case 'date': v.date = text; return;
+      case 'payee': v.payee = text; return;
+      case 'account': v.lines[f.i] = { ...v.lines[f.i], account: text }; return;
+      case 'amount': v.lines[f.i] = { ...v.lines[f.i], amount: text, currency: v.lines[f.i].currency || v.currency }; return;
+      case 'note': if (v.lines[0]) v.lines[0] = { ...v.lines[0], comment: text }; return;
+      case 'meta': {
+        const row = v.metadata[f.j];
+        this.metaText.set(row.id, text);
+        const c = text.indexOf(':');
+        v.metadata[f.j] = { ...row, key: (c < 0 ? text : text.slice(0, c)).trim(), value: c < 0 ? '' : text.slice(c + 1).trim(), needsValue: false };
+      }
+    }
+  }
+
+  private suggestions(f: Field): string[] {
+    const text = this.get(f);
+    if (f.kind === 'payee') return rankMatches(this.cache.payees, text);
+    if (f.kind === 'account') return rankMatches(accountSuggestions(this.values, f.i, this.cache), text);
+    if (f.kind === 'meta') {
+      const c = text.indexOf(':');
+      if (c < 0) return rankMatches([...this.cache.metadataValues.keys()], text);
+      const key = text.slice(0, c).trim();
+      return rankMatches(metadataValueSuggestions(this.cache, key).values, text.slice(c + 1)).map((v) => `${key}: ${v}`);
+    }
+    return [];
   }
 
   private autofill(): void {
-    const payee = this.f.payee.trim();
-    if (!payee || payee === this.autofilled) return;
-    const base: Values = { ...initialValues(this.ctx()).values, payee };
-    const hit = autofillFromPayee(base, payee, this.ctx());
+    if (this.operation !== 'new') return;
+    const payee = this.values.payee.trim();
+    if (!payee || payee === this.autofilled || !linesAreUntouched(this.values)) return;
+    const hit = autofillFromPayee(this.values, payee, this.ctx());
     if (!hit) return;
     this.autofilled = hit.values.payee;
-    this.f.payee = hit.values.payee;
-    const real = hit.values.lines.filter((l) => l.virtual === '');
-    if (!this.f.account && real[0]) this.f.account = real[0].account;
-    if (!this.f.from && real.length > 1) this.f.from = real[real.length - 1].account;
-    if (!this.f.amount && hit.values.total) this.f.amount = hit.values.total;
-    this.type = hit.values.txType;
+    this.values = hit.values;
+    for (const row of this.values.metadata) if (!this.metaText.has(row.id)) this.metaText.set(row.id, row.value ? `${row.key}: ${row.value}` : row.key);
   }
 
-  private move(d: 1 | -1): void {
-    if (this.id === 'payee') this.autofill();
-    this.at = (this.at + d + this.ids.length) % this.ids.length;
+  private move(d: number): void {
+    if (this.field.kind === 'payee') this.autofill();
+    const n = this.fields().length;
+    this.at = (this.at + d + n) % n;
     this.pick = 0;
   }
 
+  /** Index of the posting under the cursor, if any. */
+  private lineAt(): number | undefined {
+    const f = this.field;
+    return f.kind === 'account' || f.kind === 'amount' ? f.i : undefined;
+  }
+
+  private addLine(virtual: boolean): void {
+    const v = this.values;
+    const line = makeLine({ currency: v.currency, virtual: virtual ? '(' : '' });
+    // Splits go before the last real posting (the paying account); budget lines at the end.
+    const lastReal = v.lines.map((l, i) => (l.virtual === '' ? i : -1)).filter((i) => i >= 0).pop() ?? v.lines.length;
+    const at = virtual ? v.lines.length : lastReal;
+    v.lines = [...v.lines.slice(0, at), line, ...v.lines.slice(at)];
+    this.at = this.fields().findIndex((f) => f.kind === 'account' && f.i === at);
+  }
+
+  private addMeta(): void {
+    const row = makeMetaRow();
+    this.values.metadata = [...this.values.metadata, row];
+    this.metaText.set(row.id, '');
+    this.at = this.fields().length - 1;
+  }
+
+  private remove(): void {
+    const f = this.field;
+    const v = this.values;
+    if (f.kind === 'meta') {
+      v.metadata = v.metadata.filter((_, j) => j !== f.j);
+    } else if (f.kind === 'account' || f.kind === 'amount') {
+      if (v.lines.filter((l) => l.virtual === '').length <= 2 && v.lines[f.i].virtual === '') { this.error = 'A transaction needs at least two postings.'; return; }
+      v.lines = v.lines.filter((_, i) => i !== f.i);
+    }
+  }
+
   private build(): string | undefined {
-    const ctx = this.ctx();
-    const { values } = initialValues(ctx, {
-      txType: this.type,
-      date: this.f.date,
-      payee: this.f.payee.trim(),
-      amount: this.f.amount.trim() || undefined,
-      account: this.f.account.trim(),
-      from: this.f.from.trim(),
-      comment: this.f.note.trim() || undefined,
-    });
-    const errors = validateValues(values, ctx);
+    const errors = validateValues(this.values, this.ctx());
     const first = Object.values(errors).find(Boolean);
     if (first) { this.error = first; return undefined; }
-    if (!this.f.account.trim() || !this.f.from.trim()) { this.error = 'Both accounts are needed.'; return undefined; }
-    this.date = values.date;
-    return buildTransactionText(values, ctx, []);
+    return buildTransactionText(this.values, this.ctx(), this.leading);
   }
 
   render(width: number): string[] {
-    const w = Math.min(width, 84);
+    const w = Math.min(width, 96);
     const inner = w - 4;
-    const lines: string[] = [];
+    const title = this.operation === 'modify' ? 'EDIT TRANSACTION' : this.operation === 'clone' ? 'COPY TRANSACTION' : 'ADD TRANSACTION';
     if (this.reviewing && this.text) {
-      lines.push(dim('This goes into the ledger file:'), '');
+      const lines = [dim(this.operation === 'modify' ? `Replaces the transaction at line ${(this.original?.block.firstLine ?? 0) + 1} with:` : 'This goes into the ledger file:'), ''];
       lines.push(...this.text.split('\n').map((l) => fg(C.text, l)));
       lines.push('', `${inverse(' ↵ ')} save  ${inverse(' esc ')} back to the form`);
-      return box('ADD TRANSACTION', lines, w);
+      return box(title, lines, w);
     }
-    const labels: Record<FieldId, string> = { type: 'Type', date: 'Date', payee: 'Payee', amount: 'Amount', account: LABELS[this.type].account, from: LABELS[this.type].from, note: 'Note' };
-    for (let i = 0; i < this.ids.length; i++) {
-      const id = this.ids[i];
-      const focus = i === this.at;
-      const label = pad(focus ? fg(C.accent, `▸ ${labels[id]}`) : dim(`  ${labels[id]}`), 14);
-      let value: string;
-      if (id === 'type') value = TYPES.map((t) => (t === this.type ? bold(fg(C.text, `[${t}]`)) : faint(` ${t} `))).join(' ');
-      else {
-        const v = this.f[id];
-        value = v ? (focus ? `${v}${fg(C.accent, '▏')}` : v) : focus ? fg(C.accent, '▏') : faint('—');
-        if (id === 'amount' && v) value += dim(` ${this.settings.currencySymbol}`);
+    const v = this.values;
+    const fs = this.fields();
+    const cur = this.field;
+    const lw = 18;
+    const lines: string[] = [];
+    const row = (f: Field, label: string, value: string) => {
+      const focus = same(f, cur);
+      lines.push(cut(`${pad(focus ? fg(C.accent, `▸ ${label}`) : dim(`  ${label}`), lw)}${value}`, inner));
+      if (focus && (f.kind === 'payee' || f.kind === 'account' || f.kind === 'meta')) {
+        const s = this.suggestions(f).filter((x) => x !== this.get(f));
+        s.slice(0, 4).forEach((x, k) => lines.push(cut(`${' '.repeat(lw)}${k === this.pick % Math.max(1, s.length) ? fg(C.accent, `↳ ${x}`) : faint(`  ${x}`)}`, inner)));
       }
-      lines.push(cut(`${label}${value}`, inner));
-      if (focus && id !== 'type' && id !== 'date' && id !== 'amount' && id !== 'note') {
-        const s = this.suggestions().filter((x) => x !== this.f[id]);
-        s.slice(0, 4).forEach((x, k) => lines.push(cut(`${' '.repeat(14)}${k === this.pick % Math.max(1, s.length) ? fg(C.accent, `↳ ${x}`) : faint(`  ${x}`)}`, inner)));
-      }
+    };
+    const shown = (f: Field, placeholder = '—') => {
+      const t = this.get(f);
+      return same(f, cur) ? `${t}${fg(C.accent, '▏')}` : t || faint(placeholder);
+    };
+    for (const f of fs) {
+      if (f.kind === 'type') row(f, 'Type', TYPES.map((t) => (t === v.txType ? bold(fg(C.text, `[${t}]`)) : faint(` ${t} `))).join(' '));
+      else if (f.kind === 'date') row(f, 'Date', shown(f));
+      else if (f.kind === 'payee') { row(f, 'Payee', shown(f)); lines.push(faint('─'.repeat(inner))); }
+      else if (f.kind === 'account') {
+        const l = v.lines[f.i];
+        const label = lineLabel(v, f.i);
+        row(f, label.length > lw - 3 ? label.slice(0, lw - 3) : label, `${l.virtual ? faint(l.virtual) : ''}${shown(f, 'account')}${l.virtual ? faint(l.virtual === '(' ? ')' : ']') : ''}`);
+      } else if (f.kind === 'amount') {
+        const l = v.lines[f.i];
+        const bal = l.amount === '' ? balancingAmount(v, f.i, this.cache) : undefined;
+        const value = l.amount === '' && !same(f, cur) ? faint(bal ? `${bal}  (balances)` : 'empty — balances') : `${shown(f)} ${dim(l.currency || v.currency)}`;
+        row(f, '', `${faint('  ')}${value}`);
+      } else if (f.kind === 'note') { lines.push(faint('─'.repeat(inner))); row(f, 'Note', shown(f, 'none')); }
+      else row(f, f.j === 0 ? 'Tags & meta' : '', shown(f, 'tag, or key: value'));
     }
+    if (!v.metadata.length) lines.push(`${' '.repeat(lw)}${faint('ctrl-t adds a tag or key: value')}`);
     lines.push('');
     if (this.error) lines.push(fg(C.bad, this.error));
-    lines.push(faint('↑↓ field · tab complete · ←→ type · ↵ next / review · ctrl-s review · esc cancel'));
-    return box('ADD TRANSACTION', lines, w);
+    lines.push(faint('↑↓ field · tab complete · ←→ type · ctrl-n split · ctrl-b budget line · ctrl-t tag'));
+    lines.push(faint('ctrl-d remove line/tag · ctrl-s or ↵ on the last field: review · esc cancel'));
+    return box(title, lines, w);
   }
 
   key(k: string): KeyResult {
-    this.error = this.error && k.length === 1 ? '' : this.error;
     if (this.reviewing) {
       if (ENTER.includes(k) || k === 'y') return 'submit';
       if (k === ESC || k === 'n') this.reviewing = false;
       return;
     }
+    if (k.length === 1 || k === ESC) this.error = '';
     if (k === ESC) return 'close';
     const review = () => {
-      if (this.id === 'payee') this.autofill();
+      if (this.field.kind === 'payee') this.autofill();
       const t = this.build();
       if (t) { this.text = t; this.reviewing = true; }
     };
     if (k === '\x13') { review(); return; } // ctrl-s
+    if (k === '\x0e') { this.addLine(false); return; } // ctrl-n
+    if (k === '\x02') { this.addLine(true); return; } // ctrl-b
+    if (k === '\x14') { this.addMeta(); return; } // ctrl-t
+    if (k === '\x04') { this.remove(); return; } // ctrl-d
     if (k === UP || k === SHIFT_TAB) { this.move(-1); return; }
     if (k === DOWN) { this.move(1); return; }
     if (ENTER.includes(k)) {
-      if (this.at === this.ids.length - 1) review(); else this.move(1);
+      if (this.at === this.fields().length - 1) review(); else this.move(1);
       return;
     }
-    if (this.id === 'type') {
-      const i = TYPES.indexOf(this.type);
-      if (k === LEFT || k === 'h') this.type = TYPES[(i + 2) % 3];
-      else if (k === RIGHT || k === 'l' || k === ' ') this.type = TYPES[(i + 1) % 3];
+    const f = this.field;
+    if (f.kind === 'type') {
+      const i = TYPES.indexOf(this.values.txType);
+      if (k === LEFT || k === 'h') this.values.txType = TYPES[(i + 2) % 3];
+      else if (k === RIGHT || k === 'l' || k === ' ') this.values.txType = TYPES[(i + 1) % 3];
       else if (k === TAB) this.move(1);
       return;
     }
-    const id = this.id as Exclude<FieldId, 'type'>;
+    const text = this.get(f);
     if (k === TAB) {
-      const exact = this.suggestions().find((x) => x.toLowerCase() === this.f[id].trim().toLowerCase());
-      if (exact && this.pick === 0) { this.f[id] = exact; this.move(1); return; }
-      const s = this.suggestions().filter((x) => x !== this.f[id]);
-      if (s.length) { this.f[id] = s[this.pick % s.length]; this.pick = 0; if (id === 'payee') this.autofill(); } else this.move(1);
+      const all = this.suggestions(f);
+      const exact = all.find((x) => x.toLowerCase() === text.trim().toLowerCase());
+      if (exact && this.pick === 0) { this.set(f, exact); this.move(1); return; }
+      const s = all.filter((x) => x !== text);
+      if (s.length) { this.set(f, s[this.pick % s.length]); this.pick = 0; if (f.kind === 'payee') this.autofill(); } else this.move(1);
       return;
     }
     if (k === RIGHT) { this.pick++; return; }
     if (k === LEFT) { this.pick = Math.max(0, this.pick - 1); return; }
-    if (BACKSPACE.includes(k)) { this.f[id] = this.f[id].slice(0, -1); this.pick = 0; return; }
-    if (k === '\x15') { this.f[id] = ''; return; } // ctrl-u
-    // Printable text, including pasted strings.
+    if (BACKSPACE.includes(k)) { this.set(f, text.slice(0, -1)); this.pick = 0; return; }
+    if (k === '\x15') { this.set(f, ''); return; } // ctrl-u
     if (!k.startsWith(ESC) && [...k].every((ch) => ch >= ' ')) {
-      if (id === 'amount' && !/^[-\d.,+*/() ]*$/.test(k)) return;
-      this.f[id] += k;
+      if (f.kind === 'amount' && !/^[-\d.,]*$/.test(k)) return;
+      this.set(f, text + k);
       this.pick = 0;
     }
     return;

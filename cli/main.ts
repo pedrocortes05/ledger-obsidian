@@ -8,21 +8,24 @@
  *
  *   finance [--once] [--period month|last-month|3m|ytd|12m|all] [--preset all|overview|spending|wealth|review] [--vault PATH]
  *
- * Keys: ↑↓/jk select · ↵ details · a add · v mark reviewed · ←→ period
+ * Keys: ↑↓/jk select · ↵ details · a add · e edit · E edit in $EDITOR
+ *       v mark reviewed · ←→ period
  *       1-0 toggle cards · p preset · m cards menu · r refresh · q quit
  * Env:  FINANCE_VAULT, NO_COLOR.
  */
 
-import { readFileSync, unwatchFile, watchFile, writeFileSync } from 'fs';
-import { homedir } from 'os';
-import { join } from 'path';
+import { spawnSync } from 'child_process';
+import { mkdtempSync, readFileSync, rmSync, unwatchFile, watchFile, writeFileSync } from 'fs';
+import { homedir, tmpdir } from 'os';
+import { dirname, join } from 'path';
 import { financeAlerts } from '../src/finance/alerts';
 import { buildModel, DEFAULT_CONFIG, FinanceModel, PERIODS, PeriodId, TxRow } from '../src/finance/model';
 import { deleteBlock, insertTransaction, replaceBlock } from '../src/file-edits';
 import { removeTag } from '../src/transaction-utils';
 import { CardId, Visibility } from './cards';
 import { load, Loaded, today } from './load';
-import { AddForm, CardsMenu, Confirm, Overlay, TxDetail } from './overlays';
+import { CardsMenu, Confirm, Overlay, TxDetail, TxForm } from './overlays';
+import type { Operation } from '../src/modals';
 import * as P from './panels';
 import { bold, C, cut, dim, fg, inverse, pad, setColor, shortDate, splice, vis } from './term';
 
@@ -34,7 +37,7 @@ const opt = (name: string) => {
   const i = argv.indexOf(`--${name}`);
   return i >= 0 ? argv[i + 1] : undefined;
 };
-const KEYS = '↑↓ select · ↵ details · a add · v reviewed · ←→ period · 1-0 cards · p preset · m menu · r refresh · q quit';
+const KEYS = '↑↓ select · ↵ details · a add · e edit · v reviewed · ←→ period · 1-0 cards · p preset · m menu · r refresh · q quit';
 if (flag('help') || flag('h')) {
   console.log(['usage: finance [--once] [--period month|last-month|3m|ytd|12m|all] [--preset all|overview|spending|wealth|review] [--vault PATH]', `keys:  ${KEYS}`].join('\n'));
   process.exit(0);
@@ -230,13 +233,43 @@ class App {
     this.edit((s) => replaceBlock(s, row.tx.block, removeTag(row.tx.block.block, DEFAULT_CONFIG.reviewTag)), `reviewed ${row.payee}`);
   }
 
-  private openAdd(init: ConstructorParameters<typeof AddForm>[3] = {}): void {
+  /** Add (no row), edit (modify) or copy (clone) a transaction in the form. */
+  private openForm(operation: Operation, row?: TxRow): void {
     if (!this.data) return;
-    const form = new AddForm(this.data.cache, this.data.settings, today(), init);
+    const form = new TxForm(this.data.cache, this.data.settings, operation, row?.tx);
     this.overlay = {
       o: form,
-      onSubmit: () => { if (form.text) this.edit((s) => insertTransaction(s, form.text!, form.date), 'transaction added'); },
+      onSubmit: () => {
+        if (!form.text) return;
+        if (operation === 'modify' && row) this.edit((s) => replaceBlock(s, row.tx.block, form.text!), `saved ${row.payee}`);
+        else this.edit((s) => insertTransaction(s, form.text!, form.date), 'transaction added');
+      },
     };
+  }
+
+  /**
+   * Edit the transaction as text in $VISUAL / $EDITOR (vi if neither is set),
+   * for anything the form can't express. The block is replaced only if it
+   * is still exactly as it was when the editor opened.
+   */
+  private editRaw(row: TxRow): void {
+    const editor = process.env.VISUAL || process.env.EDITOR || 'vi';
+    const file = join(mkdtempSync(join(tmpdir(), 'finance-')), 'transaction.ledger');
+    writeFileSync(file, `${row.tx.block.block}\n`);
+    const out = process.stdout;
+    process.stdin.setRawMode(false);
+    process.stdin.pause();
+    out.write('\x1b[?25h\x1b[?1049l');
+    const res = spawnSync('sh', ['-c', `${editor} "$1"`, 'finance', file], { stdio: 'inherit' });
+    out.write('\x1b[?1049h\x1b[?25l');
+    process.stdin.setRawMode(true);
+    process.stdin.resume();
+    const text = readFileSync(file, 'utf8').replace(/\s+$/, '');
+    rmSync(dirname(file), { recursive: true, force: true });
+    if (res.status !== 0) return this.say(`${editor} exited with ${res.status ?? res.signal}; nothing saved`);
+    if (text === row.tx.block.block.replace(/\s+$/, '')) return this.say('unchanged');
+    if (!text) return this.say('empty — use d in the details to delete');
+    this.edit((s) => replaceBlock(s, row.tx.block, text), `saved ${row.payee}`);
   }
 
   private openDetail(): void {
@@ -247,7 +280,9 @@ class App {
       o: d,
       onSubmit: () => {
         if (d.action === 'review') this.review(row);
-        else if (d.action === 'clone') this.openAdd({ payee: row.payee });
+        else if (d.action === 'edit') this.openForm('modify', row);
+        else if (d.action === 'raw') this.editRaw(row);
+        else if (d.action === 'clone') this.openForm('clone', row);
         else if (d.action === 'delete') {
           this.overlay = {
             o: new Confirm('DELETE', [`Delete ${bold(row.payee)} ${dim(`(${shortDate(row.date)})`)} from the ledger?`]),
@@ -286,7 +321,9 @@ class App {
     else if (k === '\x1b[6~') this.selected = Math.min(n - 1, this.selected + 10);
     else if (k === 'g') this.selected = 0;
     else if (k === '\r' || k === '\n') this.openDetail();
-    else if (k === 'a') this.openAdd();
+    else if (k === 'a') this.openForm('new');
+    else if (k === 'e') { const r = this.current(); if (r) this.openForm('modify', r); }
+    else if (k === 'E') { const r = this.current(); if (r) this.editRaw(r); }
     else if (k === 'v') { const r = this.current(); if (r?.unreviewed) this.review(r); else this.say('already reviewed'); }
     else if (/^[0-9]$/.test(k)) { const id = this.show.byKey(k); if (id) this.show.toggle(id); }
     else if (k === 'p') this.say(`preset: ${this.show.cycle()}`);
