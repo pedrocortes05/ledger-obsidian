@@ -1558,3 +1558,126 @@ body {
 .lg-key-hint { font-size: 11px; color: var(--text-faint); }
 .lg-periods { display: flex; }
 
+/* ======================================================================
+ * Skin for the .ledger dashboard and the transaction form, in the finance
+ * dashboard's design language. `body` is in every selector so these win
+ * over styled-components, which are injected after this stylesheet.
+ * ==================================================================== */
+
+body .lg-ledger, body .lg-form { font-variant-numeric: tabular-nums; }
+
+/* Header: title, date range and interval as pills */
+body .lg-ledger .ledger-header { gap: 10px; margin-bottom: 14px; }
+body .lg-ledger .ledger-header h2 { font-size: 22px; font-weight: 800; letter-spacing: -0.01em; }
+body .lg-ledger .ledger-header select,
+body .lg-ledger .ledger-header input[type='date'] {
+  height: auto; padding: 6px 12px; border: 0; border-radius: 999px;
+  background-color: var(--background-modifier-hover); box-shadow: none; font-size: 13px; font-weight: 600;
+}
+body .lg-ledger .ledger-header button,
+body .lg-ledger .ledger-tabs button,
+body .lg-ledger .ledger-chart-controls button {
+  height: auto; margin: 0; padding: 6px 12px; border: 0; border-radius: 999px; box-shadow: none;
+  background: transparent; color: var(--text-muted); font-size: 12px; font-weight: 600; cursor: pointer;
+}
+body .lg-ledger .ledger-header button:hover,
+body .lg-ledger .ledger-tabs button:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+body .lg-ledger .ledger-header button.mod-cta,
+body .lg-ledger .ledger-tabs button.mod-cta,
+body .lg-ledger .ledger-chart-controls button.mod-cta {
+  background: var(--background-secondary); color: var(--text-normal); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+body .lg-ledger .ledger-tabs {
+  display: inline-flex; gap: 2px; padding: 3px; margin: 0 0 16px; border-radius: 999px; background: var(--background-modifier-hover);
+}
+body .lg-ledger .ledger-badge { border-radius: 999px; padding: 1px 7px; margin-left: 6px; font-size: 11px; font-weight: 700; background: var(--lg-spent); color: #1a1a1a; }
+
+/* Sidebar: the account tree as a card */
+body .lg-ledger .ledger-sidebar {
+  padding: 10px 8px 10px 4px; border-radius: var(--lg-radius); background: var(--lg-surface);
+  scrollbar-width: thin; scrollbar-color: var(--background-modifier-border) transparent;
+}
+body .lg-ledger .ledger-account-name { font-size: 13px; }
+body .lg-ledger .ledger-account-balance { font-size: 12px; color: var(--text-muted); }
+
+/* Main column: summary, charts and tables as cards */
+body .lg-ledger .ledger-main h2, body .lg-ledger .ledger-main h3, body .lg-ledger .ledger-chart-header h3 {
+  font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--lg-label); margin: 18px 0 10px;
+}
+body .lg-ledger .ledger-summary { margin: 0 0 14px; }
+body .lg-ledger .ledger-summary-value { font-size: 40px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.05; }
+body .lg-ledger .ledger-summary-label { font-size: 13px; }
+body .lg-ledger .ct-chart, body .lg-ledger .ledger-table-wrapper, body .lg-ledger table {
+  border-radius: var(--lg-radius);
+}
+body .lg-ledger .ct-chart { padding: 12px 12px 4px; background: var(--lg-surface); }
+body .lg-ledger .ct-series-a .ct-line, body .lg-ledger .ct-series-a .ct-point { stroke: var(--lg-income); }
+body .lg-ledger .ct-series-a .ct-area { fill: var(--lg-income); fill-opacity: 0.16; }
+body .lg-ledger .ct-series-b .ct-line, body .lg-ledger .ct-series-b .ct-point, body .lg-ledger .ct-series-b .ct-bar { stroke: var(--lg-spent); }
+body .lg-ledger .ct-series-a .ct-bar { stroke: var(--lg-income); }
+body .lg-ledger .ct-line { stroke-width: 2.5px; }
+body .lg-ledger .ct-point { stroke-width: 7px; }
+body .lg-ledger .ct-grid { stroke: var(--background-modifier-border); stroke-dasharray: 2 4; }
+body .lg-ledger .ct-label { font-size: 11px; color: var(--text-faint); fill: var(--text-faint); }
+
+body .lg-ledger table {
+  width: 100%; border-collapse: separate; border-spacing: 0; overflow: hidden; background: var(--lg-surface); font-size: 13px;
+}
+body .lg-ledger th {
+  padding: 10px 12px; border: 0; background: transparent; text-align: left;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--lg-label);
+}
+body .lg-ledger td { padding: 9px 12px; border: 0; border-top: 1px solid var(--lg-line); vertical-align: top; }
+body .lg-ledger tbody tr:hover td { background: var(--background-modifier-hover); }
+body .lg-ledger .ledger-number, body .lg-ledger .ledger-amount-cell { font-weight: 700; white-space: nowrap; text-align: right; }
+
+/* The add / edit transaction form */
+body .lg-form { display: flex; flex-direction: column; gap: 10px; }
+body .lg-form .ledger-button-group {
+  display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--background-modifier-hover);
+}
+body .lg-form .ledger-button-group button {
+  flex: 1; height: auto; margin: 0; padding: 7px 12px; border: 0; border-radius: 999px; box-shadow: none;
+  background: transparent; color: var(--text-muted); font-size: 13px; font-weight: 600;
+}
+body .lg-form .ledger-button-group button.mod-cta,
+body .lg-form .ledger-button-group button[aria-pressed='true'] {
+  background: var(--background-primary); color: var(--text-normal); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+body .lg-form input[type='text'], body .lg-form input[type='date'], body .lg-form input:not([type]), body .lg-form select {
+  height: 40px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--lg-radius-s);
+  background-color: var(--background-secondary); box-shadow: none; font-size: 15px;
+}
+body .lg-form input:focus, body .lg-form select:focus { border-color: var(--interactive-accent); }
+body .lg-form .ledger-amount input, body .lg-form input.ledger-amount { font-size: 22px; font-weight: 800; height: 48px; }
+body .lg-form .ledger-line-label, body .lg-form .ledger-metadata > div:first-child, body .lg-form .setting-item-name {
+  font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--lg-label);
+}
+body .lg-form .ledger-actions { gap: 8px; margin-top: 6px; }
+body .lg-form .ledger-actions button, body .lg-form .ledger-add-metadata {
+  height: auto; padding: 8px 16px; border: 0; border-radius: 999px; box-shadow: none; font-weight: 600;
+  background: var(--background-modifier-hover); color: var(--text-normal);
+}
+body .lg-form .ledger-actions button.mod-cta { background: var(--interactive-accent); color: var(--text-on-accent, #fff); }
+body .lg-form .ledger-add-metadata { align-self: flex-start; padding: 5px 12px; font-size: 12px; color: var(--text-muted); }
+body .ledger-modal .modal-title, body .lg-form h2, body .lg-form h3 { font-size: 20px; font-weight: 800; letter-spacing: -0.01em; }
+body .lg-form input, body .lg-form select { box-sizing: border-box; max-width: 100%; }
+body .lg-ledger button {
+  height: auto; padding: 6px 12px; border: 0; border-radius: 999px; box-shadow: none;
+  background: var(--background-modifier-hover); color: var(--text-normal); font-size: 12px; font-weight: 600;
+}
+body .lg-ledger .ledger-table-wrapper, body .lg-ledger [class*='overflow'], body .lg-ledger div {
+  scrollbar-width: thin; scrollbar-color: var(--background-modifier-border) transparent;
+}
+
+/* Fixes: keep Obsidian's dropdown arrow (a background image) from tiling,
+ * and beat the styled first/last-child corners on the type switch. */
+body .lg-form select, body .lg-ledger .ledger-header select {
+  background-color: var(--background-secondary);
+  background-repeat: no-repeat;
+  padding-right: 28px;
+}
+body .lg-ledger .ledger-header select { background-color: var(--background-modifier-hover); }
+body .lg-form .ledger-button-group button:first-child,
+body .lg-form .ledger-button-group button:last-child,
+body .lg-form .ledger-button-group button { border-radius: 999px; border: 0; }

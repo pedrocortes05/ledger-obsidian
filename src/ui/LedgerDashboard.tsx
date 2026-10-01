@@ -515,7 +515,7 @@ const DesktopDashboard: React.FC<DashboardProps & { state: DashboardState }> = (
 ): JSX.Element => {
   const { state } = props;
   return (
-    <Layout>
+    <Layout className="lg-ledger">
       <div className="ledger-header">
         <h2>Ledger</h2>
         <DateRangeSelector
@@ -583,7 +583,7 @@ const MobileDashboard: React.FC<DashboardProps & { state: DashboardState }> = (
 ): JSX.Element => {
   const { state } = props;
   return (
-    <Layout className="ledger-mobile">
+    <Layout className="lg-ledger ledger-mobile">
       <div className="ledger-header">
         <DateRangeSelector
           compact

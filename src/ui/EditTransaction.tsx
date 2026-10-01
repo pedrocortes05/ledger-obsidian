@@ -430,7 +430,7 @@ export const EditTransaction: React.FC<{
   ).length;
 
   return (
-    <FormStyles>
+    <FormStyles className="lg-form">
       <h2>{titles[props.operation]}</h2>
 
       {props.displayFileWarning ? (
