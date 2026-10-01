@@ -181,11 +181,14 @@ export const formatQuantity = (
   thousands = false,
 ): string => {
   const abs = Math.abs(quantity);
-  // Up to 10 decimals avoids float noise (0.1 + 0.2) without truncating
-  // crypto or share quantities.
-  let text = parseFloat(abs.toFixed(10)).toString();
+  // About 12 significant digits (at most 10 decimals) avoids float noise
+  // (0.1 + 0.2, or 123456.7799999999 after summing thousands of postings)
+  // without truncating crypto or share quantities.
+  const intDigits = abs >= 1 ? Math.floor(Math.log10(abs)) + 1 : 0;
+  const places = Math.min(10, Math.max(0, 12 - intDigits));
+  let text = parseFloat(abs.toFixed(places)).toString();
   if (text.includes('e')) {
-    text = abs.toFixed(10).replace(/0+$/, '');
+    text = abs.toFixed(places).replace(/\.?0+$/, '');
   }
   const [intPart, decPart = ''] = text.split('.');
   const decimals = decPart.padEnd(minDecimals, '0');

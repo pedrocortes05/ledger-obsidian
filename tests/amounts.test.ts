@@ -71,3 +71,10 @@ describe('formatAmount()', () => {
     expect(formatAmountMap(map, new Map())).toEqual('$500.00, 20.00 USD');
   });
 });
+
+test('formatQuantity drops float noise from large sums', () => {
+  expect(formatQuantity(123456.77999999992, 2, true)).toEqual('123,456.78');
+  expect(formatQuantity(98765.42999999992, 2, true)).toEqual('98,765.43');
+  expect(formatQuantity(0.0001234567, 2)).toEqual('0.0001234567');
+  expect(formatQuantity(-1.23456789, 2)).toEqual('1.23456789');
+});
