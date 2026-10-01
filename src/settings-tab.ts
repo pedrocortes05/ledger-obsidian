@@ -85,6 +85,32 @@ export class SettingsTab extends PluginSettingTab {
       'Liabilities',
     );
 
+    new Setting(containerEl).setName('Finance dashboard').setHeading();
+
+    containerEl.createEl('p', {
+      cls: 'setting-item-description',
+      text: 'Put a ```ledger-dashboard``` code block in any note for the card dashboard, and a ```ledger-alerts``` block in the alerts note. On desktop the numbers come from ledger-cli with your price database, so investments are at market value; on mobile they are estimated from $ amounts only.',
+    });
+
+    this.addTextSetting(
+      'ledgerBinary',
+      'ledger-cli executable',
+      'Name or full path of the ledger binary. Common install locations are tried when it is not on the PATH Obsidian was started with.',
+      'ledger',
+    );
+    this.addTextSetting(
+      'priceDb',
+      'Price database',
+      'Vault path of the ledger price file (P lines), used to value stocks and crypto in dollars.',
+      'Scripts/ledger/prices.txt',
+    );
+    this.addTextSetting(
+      'alertsPath',
+      'Alerts note',
+      'Note with the ```ledger-alerts``` block the dashboard and the finance terminal app read.',
+      'Atlas/Finance/Alerts.md',
+    );
+
     new Setting(containerEl).setName('Support').setHeading();
 
     const div = containerEl.createEl('div', {

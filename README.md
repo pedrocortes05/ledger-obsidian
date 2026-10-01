@@ -72,6 +72,61 @@ obsidian://ledger?payee=Uber&amount=149.92&currency=$&account=Expenses:Transport
 All parameters are optional and invalid values are ignored. The form always
 opens so you can review before saving.
 
+## Finance dashboard
+
+A ```` ```ledger-dashboard ```` code block in any note renders a card
+dashboard covering:
+
+- net worth and runway
+- alerts
+- the period's income, spending and savings rate
+- budgets, with a pace tick
+- categories against their 3-month average
+- cash flow and net worth history
+- investments at market value against cost
+- accounts and loans
+- transactions to review
+
+Click a transaction to edit it; **Reviewed** removes its `:unreviewed:` tag.
+An optional `period: month | last-month | 3m | ytd | 12m | all` sets the
+starting period. **Cards** picks which cards show, or a preset.
+
+On desktop the numbers come from ledger-cli
+(`ledger -f <file> --price-db <prices> -X $`), so they match `ledger bal`
+and `Scripts/ledger/dashboard.py`. On mobile they are estimated from `$`
+amounts only, and the dashboard says so. The ledger binary and the price
+database are set in the plugin settings.
+
+A ```` ```ledger-alerts ```` block (by default in `Atlas/Finance/Alerts.md`)
+configures the **Alerts** card: built-in checks (budget, runway,
+unreviewed, unknown, burn, large, loans, savings, parse-errors) and your own
+rules (`when: payee ~ oxxo`, `say: "{count} OXXO runs"`). The block also
+renders which rules are firing.
+
+### Terminal
+
+`finance` is the same dashboard in a terminal, btop-style. It redraws on
+resize, uses two columns when the terminal is wide, and reloads when the
+ledger file changes.
+
+```
+finance [--once] [--period ytd] [--preset all|overview|spending|wealth|review] [--vault PATH]
+```
+
+| Keys | Action |
+| --- | --- |
+| ↑↓ | Select a transaction |
+| ↵ | Details (copy as new, delete) |
+| `a` | Add a transaction (autofills from the payee) |
+| `v` | Mark the selected transaction reviewed |
+| ←→ | Change period |
+| `1`–`0` | Toggle cards |
+| `p` / `m` | Presets / cards menu |
+| `r` | Refresh |
+| `q` | Quit |
+
+Build it with `npm run build:cli`, which writes `bin/finance.cjs`.
+
 ## Development
 
 ```sh

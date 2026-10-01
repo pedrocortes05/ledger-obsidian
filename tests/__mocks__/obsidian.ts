@@ -54,5 +54,8 @@ export class FileView {}
 export class Plugin {}
 export class PluginSettingTab {}
 export class MarkdownView {}
+export class MarkdownRenderChild {}
+export class FileSystemAdapter {}
+export const parseYaml = (s: string): unknown => JSON.parse(s);
 export const normalizePath = (path: string): string => path;
 export const addIcon = (): void => undefined;

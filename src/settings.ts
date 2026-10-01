@@ -11,6 +11,14 @@ const defaultSettings: ISettings = {
 
   groupAccount: '',
   groupKey: '',
+
+  ledgerBinary: 'ledger',
+  priceDb: 'Scripts/ledger/prices.txt',
+  alertsPath: 'Atlas/Finance/Alerts.md',
+  dashboardCards: [
+    'hero', 'alerts', 'flow', 'budgets', 'categories', 'cashflow',
+    'networth', 'investments', 'accounts', 'loans', 'recent',
+  ],
 };
 
 export interface ISettings {
@@ -29,6 +37,15 @@ export interface ISettings {
   groupAccount: string;
   /** Metadata key the "By tag" view groups by, e.g. "Edition". */
   groupKey: string;
+
+  /** ledger-cli executable for the finance dashboard (desktop only). */
+  ledgerBinary: string;
+  /** Vault path of the ledger price database, passed as --price-db. */
+  priceDb: string;
+  /** Note holding the ```ledger-alerts``` block. */
+  alertsPath: string;
+  /** Cards shown on the finance dashboard (ids from finance/cards.ts). */
+  dashboardCards: string[];
 }
 
 /**

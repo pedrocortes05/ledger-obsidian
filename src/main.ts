@@ -1,4 +1,6 @@
 import { getTransactionCache, LedgerModifier } from './file-interface';
+import { FinanceAlertsBlock, FinanceDashboardBlock } from './finance/blocks';
+import { FinanceService } from './finance/service';
 import { billIcon } from './graphics';
 import { LedgerView, LedgerViewType } from './ledgerview';
 import { parse, TransactionCache } from './parser';
@@ -10,6 +12,7 @@ import {
   addIcon,
   debounce,
   MarkdownView,
+  normalizePath,
   Notice,
   ObsidianProtocolData,
   Plugin,
@@ -33,6 +36,9 @@ export default class LedgerPlugin extends Plugin {
   /** Always defined; empty until the ledger file has been parsed. */
   public txCache!: TransactionCache;
 
+  /** Valuation and alerts for the finance dashboards. */
+  public readonly finance = new FinanceService(this);
+
   private txCacheSubscriptions: ((txCache: TransactionCache) => void)[] = [];
 
   private readonly scheduleCacheUpdate = debounce(
@@ -53,10 +59,25 @@ export default class LedgerPlugin extends Plugin {
 
     this.registerObsidianProtocolHandler('ledger', this.handleProtocolAction);
 
+    this.registerMarkdownCodeBlockProcessor('ledger-dashboard', (source, el, ctx) =>
+      ctx.addChild(new FinanceDashboardBlock(el, this, source, ctx.sourcePath)),
+    );
+    this.registerMarkdownCodeBlockProcessor('ledger-alerts', (source, el, ctx) =>
+      ctx.addChild(new FinanceAlertsBlock(el, this, source)),
+    );
+    this.registerTxCacheSubscription(() => this.finance.invalidate());
+
     this.registerEvent(
       this.app.vault.on('modify', (file: TAbstractFile) => {
         if (file.path === this.settings.ledgerFile) {
           this.scheduleCacheUpdate();
+        }
+      }),
+    );
+    this.registerEvent(
+      this.app.vault.on('modify', (file: TAbstractFile) => {
+        if (file.path === normalizePath(this.settings.priceDb)) {
+          this.finance.invalidate();
         }
       }),
     );
@@ -196,6 +217,7 @@ export default class LedgerPlugin extends Plugin {
    * the file path and account prefixes affect the cache.
    */
   public async saveSettings(): Promise<void> {
+    this.finance.resetBinary();
     await this.saveData(this.settings);
     await this.updateTransactionCache();
   }
@@ -233,7 +255,7 @@ export default class LedgerPlugin extends Plugin {
     this.settings = settingsWithDefaults(await this.loadData());
   }
 
-  private readonly openLedgerDashboard = async (): Promise<void> => {
+  public readonly openLedgerDashboard = async (): Promise<void> => {
     const ledgerTFile = await this.createLedgerFileIfMissing();
     const leaf = this.app.workspace.getLeaf(false);
     await leaf.setViewState({

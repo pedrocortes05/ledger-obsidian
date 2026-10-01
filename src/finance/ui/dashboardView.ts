@@ -1,0 +1,308 @@
+/**
+ * The finance dashboard (```ledger-dashboard```): net worth and runway, alerts,
+ * the period's income and spending, budgets, categories, cash flow, net
+ * worth history, investments, accounts, loans and transactions. Pure DOM;
+ * every interaction goes through `actions`.
+ */
+
+import { FinanceAlert } from '../alerts';
+import { CardId, presetOf, PRESETS } from '../cards';
+import { FinanceModel, PERIODS, PeriodId, TxRow } from '../model';
+import { button, el, ring, section, segmented, shape, spark, svg } from './dom';
+
+export interface FinanceActions {
+  period(id: PeriodId): void;
+  add(): void;
+  edit(row: TxRow): void;
+  review(row: TxRow): void;
+  openLedger(): void;
+  editAlerts(): void;
+  cards(): void;
+  refresh(): void;
+}
+
+export interface FinanceInput {
+  model?: FinanceModel;
+  loading?: string;
+  error?: string;
+  alerts: FinanceAlert[];
+  visible: Set<CardId>;
+}
+
+// ------------------------------------------------------------------ format
+
+export const money = (n: number, cents = false): string => {
+  const abs = Math.abs(n);
+  const s = abs.toLocaleString('en-US', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
+  return `${n < 0 ? '−' : ''}$${s}`;
+};
+export const compact = (n: number): string => {
+  const abs = Math.abs(n);
+  const sign = n < 0 ? '−' : '';
+  if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(2)}M`;
+  if (abs >= 1e4) return `${sign}$${(abs / 1e3).toFixed(1)}k`;
+  return money(n);
+};
+const pct = (x: number) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(1)}%`;
+const short = (account: string) => account.split(':').slice(-1)[0];
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const monthLabel = (ym: string) => MON[Number(ym.slice(5, 7)) - 1];
+const dayLabel = (iso: string) => `${Number(iso.slice(8))} ${MON[Number(iso.slice(5, 7)) - 1]}`;
+const ICON: Record<string, string> = { bad: '✗', warn: '!', info: 'i' };
+/** Months of "usual" spending to compare against: this month counts only the days gone. */
+const usualMonths = (m: FinanceModel): number => {
+  if (m.period.id !== 'month') return m.period.months;
+  const [y, mo, d] = m.today.split('-').map(Number);
+  return d / new Date(Date.UTC(y, mo, 0)).getUTCDate();
+};
+
+// ------------------------------------------------------------------ cards
+
+function hero(root: HTMLElement, m: FinanceModel) {
+  const h = el(root, 'div', 'lg-hero');
+  const main = el(h, 'div', 'lg-hero-main');
+  el(main, 'div', 'lg-eyebrow', m.source === 'ledger' ? 'Net worth' : 'Net worth · $ accounts only (no ledger-cli)');
+  el(main, 'div', 'lg-hero-value', money(m.netWorth));
+  if (m.netWorthChange) {
+    const c = m.netWorthChange;
+    el(main, 'div', `lg-hero-change ${c.amount >= 0 ? 'is-up' : 'is-down'}`, `${c.amount >= 0 ? '▲' : '▼'} ${money(Math.abs(c.amount))} (${pct(c.pct)}) since ${dayLabel(c.since)}`);
+  }
+  const hist = m.history.map((p) => p.netWorth);
+  if (hist.length > 2) spark(main, hist);
+
+  const side = el(h, 'div', 'lg-hero-side');
+  const runway = m.runway ?? 0;
+  const r = ring(side, Math.min(100, (runway / 6) * 100), 104, 9, `lg-ring ${runway < 3 ? 'is-low' : runway < 6 ? 'is-mid' : 'is-ok'}`);
+  const c = el(r, 'div', 'lg-ring-centre');
+  el(c, 'div', 'lg-ring-score', m.runway !== undefined ? m.runway.toFixed(1) : '—');
+  el(c, 'div', 'lg-ring-label', 'months');
+  const stats = el(side, 'div', 'lg-hero-stats');
+  const stat = (label: string, value: string, sub = '') => {
+    const s = el(stats, 'div', 'lg-stat');
+    el(s, 'div', 'lg-stat-value', value);
+    el(s, 'div', 'lg-stat-label', label);
+    if (sub) el(s, 'div', 'lg-stat-sub', sub);
+  };
+  stat('Liquid', compact(m.liquid), `burn ${compact(m.burn)}/mo`);
+  stat('Invested', compact(m.invested), m.basis ? pct((m.invested - m.basis) / m.basis) : '');
+}
+
+function alertsCard(root: HTMLElement, alerts: FinanceAlert[], a: FinanceActions) {
+  const s = section(root, 'Alerts', ['Edit rules', a.editAlerts]);
+  const card = el(s, 'div', 'lg-card lg-alerts');
+  if (!alerts.length) { el(card, 'div', 'lg-muted', 'Nothing to flag.'); return; }
+  for (const x of alerts) {
+    const row = el(card, 'div', `lg-alert lg-alert-${x.level}`);
+    el(row, 'span', 'lg-alert-icon', ICON[x.level]);
+    el(row, 'span', 'lg-alert-text', x.text);
+    el(row, 'span', 'lg-alert-meta', x.source);
+  }
+}
+
+function flowCard(root: HTMLElement, m: FinanceModel) {
+  const s = section(root, `${m.period.label}`);
+  const card = el(s, 'div', 'lg-card lg-flow');
+  const tile = (label: string, value: string, cls: string, sub = '') => {
+    const t = el(card, 'div', `lg-tile ${cls}`);
+    el(t, 'div', 'lg-eyebrow', label);
+    el(t, 'div', 'lg-tile-value', value);
+    if (sub) el(t, 'div', 'lg-tile-sub', sub);
+  };
+  tile('Income', money(m.income), 'is-income', m.operatingIncome !== m.income ? `${money(m.operatingIncome)} operating` : '');
+  tile('Spent', money(m.expenses), 'is-spent', m.burn ? `${Math.round((m.expenses / (m.burn * usualMonths(m))) * 100)}% of usual${m.period.id === 'month' ? ' pace' : ''}` : '');
+  tile('Saved', money(m.saved), m.saved >= 0 ? 'is-saved' : 'is-spent', m.savingsRate !== undefined ? `${Math.round(m.savingsRate * 100)}% rate` : '');
+}
+
+function budgetsCard(root: HTMLElement, m: FinanceModel) {
+  if (!m.budgets.length) return;
+  const s = section(root, 'Budgets this month');
+  const card = el(s, 'div', 'lg-card');
+  const [y, mo] = m.today.split('-').map(Number);
+  const elapsed = Number(m.today.slice(8)) / new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  for (const b of m.budgets) {
+    const frac = b.budget ? b.spent / b.budget : 0;
+    const cls = frac > 1 ? 'is-over' : b.pace > 1.2 ? 'is-pace' : 'is-ok';
+    const row = el(card, 'div', `lg-budget ${cls}`);
+    el(row, 'span', 'lg-budget-name', short(b.account));
+    const track = el(row, 'span', 'lg-track');
+    el(track, 'span', 'lg-fill').style.width = `${Math.min(100, frac * 100)}%`;
+    el(track, 'span', 'lg-pace-mark').style.left = `${Math.min(100, elapsed * 100)}%`;
+    el(row, 'span', 'lg-budget-value', `${money(b.spent)} / ${money(b.budget)}`);
+  }
+  el(card, 'div', 'lg-muted lg-small', 'The tick marks how far through the month you are.');
+}
+
+function categoriesCard(root: HTMLElement, m: FinanceModel) {
+  if (!m.categories.length) return;
+  const s = section(root, `Spending · ${m.period.label.toLowerCase()}`);
+  const card = el(s, 'div', 'lg-card');
+  const max = Math.max(...m.categories.map((c) => Math.max(c.amount, c.budget ?? 0)), 1);
+  for (const c of m.categories.slice(0, 10)) {
+    const row = el(card, 'div', 'lg-cat');
+    el(row, 'span', 'lg-cat-name', c.name);
+    const track = el(row, 'span', 'lg-track');
+    el(track, 'span', 'lg-fill').style.width = `${(Math.max(0, c.amount) / max) * 100}%`;
+    if (c.budget) el(track, 'span', 'lg-budget-mark').style.left = `${(c.budget / max) * 100}%`;
+    el(row, 'span', 'lg-cat-value', money(c.amount));
+    const usual = c.avg3 * usualMonths(m);
+    const early = usualMonths(m) < 0.25; // the first week says nothing yet
+    const delta = usual > 0 && !early ? c.amount / usual - 1 : 0;
+    el(row, 'span', `lg-cat-delta ${delta > 0.15 ? 'is-up' : delta < -0.15 ? 'is-down' : ''}`, usual > 0 && !early ? pct(delta) : '');
+  }
+}
+
+function cashflowCard(root: HTMLElement, m: FinanceModel) {
+  const s = section(root, 'Cash flow · 13 months');
+  const card = el(s, 'div', 'lg-card');
+  const W = 600;
+  const H = 150;
+  const data = m.cashflow;
+  const max = Math.max(...data.map((d) => Math.max(d.income, d.expenses)), 1);
+  const chart = svg(card, W, H + 18, 'lg-chart');
+  const bw = W / data.length;
+  data.forEach((d, i) => {
+    const x = i * bw;
+    const ih = (Math.max(0, d.income) / max) * H;
+    const eh = (Math.max(0, d.expenses) / max) * H;
+    shape(chart, 'rect', { x: x + bw * 0.12, width: bw * 0.36, y: H - ih, height: ih, rx: 3, class: 'lg-bar-income' });
+    shape(chart, 'rect', { x: x + bw * 0.52, width: bw * 0.36, y: H - eh, height: eh, rx: 3, class: 'lg-bar-spent' });
+    const t = shape(chart, 'text', { x: x + bw / 2, y: H + 14, 'text-anchor': 'middle', class: 'lg-axis' });
+    t.textContent = monthLabel(d.month);
+  });
+  const legend = el(card, 'div', 'lg-legend');
+  el(legend, 'span', 'lg-key is-income', 'Income');
+  el(legend, 'span', 'lg-key is-spent', 'Spent');
+}
+
+function networthCard(root: HTMLElement, m: FinanceModel) {
+  if (m.history.length < 3) return;
+  const s = section(root, 'Net worth');
+  const card = el(s, 'div', 'lg-card');
+  const W = 600;
+  const H = 160;
+  const pts = m.history;
+  const vals = pts.flatMap((p) => [p.netWorth, p.invested]);
+  const lo = Math.min(...vals) * 0.95;
+  const hi = Math.max(...vals) * 1.03;
+  const x = (i: number) => (i / (pts.length - 1)) * W;
+  const y = (v: number) => H - ((v - lo) / (hi - lo)) * H;
+  const chart = svg(card, W, H + 18, 'lg-chart');
+  const line = (f: (p: (typeof pts)[number]) => number) => pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(f(p)).toFixed(1)}`).join(' ');
+  shape(chart, 'path', { d: `${line((p) => p.netWorth)} L${W},${H} L0,${H} Z`, class: 'lg-area' });
+  shape(chart, 'path', { d: line((p) => p.netWorth), class: 'lg-line' });
+  shape(chart, 'path', { d: line((p) => p.invested), class: 'lg-line-invested' });
+  [0, Math.floor(pts.length / 2), pts.length - 1].forEach((i) => {
+    const t = shape(chart, 'text', { x: Math.min(W - 20, Math.max(20, x(i))), y: H + 14, 'text-anchor': 'middle', class: 'lg-axis' });
+    t.textContent = `${monthLabel(pts[i].date.slice(0, 7))} ${pts[i].date.slice(2, 4)}`;
+  });
+  const legend = el(card, 'div', 'lg-legend');
+  el(legend, 'span', 'lg-key is-networth', 'Net worth');
+  el(legend, 'span', 'lg-key is-invested', 'Invested');
+}
+
+function investmentsCard(root: HTMLElement, m: FinanceModel) {
+  if (!m.holdings.length) return;
+  const s = section(root, 'Investments');
+  const card = el(s, 'div', 'lg-card');
+  const total = m.holdings.reduce((a, h) => a + h.market, 0) || 1;
+  const bar = el(card, 'div', 'lg-alloc');
+  m.holdings.forEach((h, i) => {
+    const seg = el(bar, 'span', `lg-alloc-seg lg-c${i % 6}`);
+    seg.style.flex = String(h.market / total);
+    seg.title = `${h.group} ${money(h.market)}`;
+  });
+  m.holdings.forEach((h, i) => {
+    const row = el(card, 'div', 'lg-holding');
+    el(row, 'span', `lg-dot lg-c${i % 6}`);
+    el(row, 'span', 'lg-holding-name', h.group);
+    el(row, 'span', 'lg-holding-value', money(h.market));
+    const g = h.basis ? (h.market - h.basis) / h.basis : 0;
+    el(row, 'span', `lg-holding-gain ${g >= 0 ? 'is-up' : 'is-down'}`, h.basis ? `${pct(g)} · ${money(h.market - h.basis)}` : '');
+  });
+}
+
+function accountsCard(root: HTMLElement, m: FinanceModel) {
+  const s = section(root, 'Accounts');
+  const card = el(s, 'div', 'lg-card lg-list');
+  for (const a of m.accounts.filter((x) => Math.abs(x.amount) >= 1 && !x.account.startsWith('Assets:Loans')).slice(0, 12)) {
+    const row = el(card, 'div', 'lg-row');
+    el(row, 'span', 'lg-row-main', a.account.replace(/^Assets:/, '').replace(/^Banking:/, ''));
+    el(row, 'span', `lg-row-amount ${a.amount < 0 ? 'is-neg' : ''}`, money(a.amount));
+  }
+}
+
+function loansCard(root: HTMLElement, m: FinanceModel) {
+  if (!m.loans.length) return;
+  const s = section(root, 'Loans');
+  const card = el(s, 'div', 'lg-card lg-list');
+  const shown = m.loans.length > 10 ? [...m.loans.slice(0, 7), ...m.loans.slice(-2)] : m.loans;
+  for (const l of shown) {
+    const row = el(card, 'div', 'lg-row');
+    el(row, 'span', 'lg-row-main', l.name);
+    el(row, 'span', 'lg-row-sub', l.amount >= 0 ? 'owes you' : 'you owe');
+    el(row, 'span', `lg-row-amount ${l.amount < 0 ? 'is-neg' : 'is-pos'}`, money(Math.abs(l.amount)));
+  }
+  if (shown.length < m.loans.length) {
+    const owed = m.loans.reduce((s2, l) => s2 + l.amount, 0);
+    el(card, 'div', 'lg-row lg-muted lg-small', `${m.loans.length - shown.length} more · net ${owed >= 0 ? 'owed to you' : 'you owe'} ${money(Math.abs(owed))}`);
+  }
+}
+
+function recentCard(root: HTMLElement, m: FinanceModel, a: FinanceActions) {
+  const s = section(root, m.unreviewed.length ? `Transactions · ${m.unreviewed.length} to review` : 'Transactions');
+  const card = el(s, 'div', 'lg-card lg-list');
+  const rows = [...m.unreviewed.slice(0, 8), ...m.recent.filter((r) => !r.unreviewed)].slice(0, 14);
+  for (const r of rows) {
+    const row = el(card, 'div', `lg-row lg-tx${r.unreviewed ? ' is-unreviewed' : ''}`);
+    row.addEventListener('click', () => a.edit(r));
+    el(row, 'span', 'lg-row-date', dayLabel(r.date));
+    const main = el(row, 'span', 'lg-row-main');
+    el(main, 'span', 'lg-tx-payee', r.payee);
+    el(main, 'span', 'lg-tx-account', short(r.account));
+    if (r.unreviewed) button(row, 'Reviewed', () => a.review(r), 'plain').classList.add('lg-btn-xs');
+    el(row, 'span', `lg-row-amount ${r.account.startsWith('Income') ? 'is-pos' : ''}`, money(r.account.startsWith('Income') ? -r.amount : r.amount, true));
+  }
+}
+
+// ------------------------------------------------------------------ main
+
+export function renderFinance(root: HTMLElement, input: FinanceInput, a: FinanceActions): void {
+  root.replaceChildren();
+  root.className = 'lg-dash';
+  const on = (id: CardId) => input.visible.has(id);
+
+  const bar = el(root, 'div', 'lg-bar');
+  el(bar, 'div', 'lg-title', 'Finances');
+  const tools = el(bar, 'div', 'lg-tools');
+  const preset = presetOf(input.visible);
+  button(tools, '+ Transaction', a.add, 'primary');
+  button(tools, `Cards${preset ? ` · ${PRESETS.find((p) => p.id === preset)!.label}` : ''}`, a.cards, 'ghost');
+  button(tools, 'Ledger', a.openLedger, 'ghost');
+  button(tools, 'Refresh', a.refresh, 'ghost');
+
+  const m = input.model;
+  if (!m) {
+    el(root, 'div', input.error ? 'lg-card lg-error' : 'lg-card lg-muted', input.error ?? input.loading ?? 'Loading…');
+    return;
+  }
+  segmented<PeriodId>(el(root, 'div', 'lg-periods'), PERIODS.map((p) => [p.id, p.label]), m.period.id, a.period);
+
+  if (on('hero')) hero(root, m);
+  if (on('alerts')) alertsCard(root, input.alerts, a);
+  if (on('flow')) flowCard(root, m);
+  const cols = el(root, 'div', 'lg-cols');
+  const left = el(cols, 'div', 'lg-col');
+  const right = el(cols, 'div', 'lg-col');
+  if (on('budgets')) budgetsCard(left, m);
+  if (on('categories')) categoriesCard(left, m);
+  if (on('recent')) recentCard(left, m, a);
+  if (on('cashflow')) cashflowCard(right, m);
+  if (on('networth')) networthCard(right, m);
+  if (on('investments')) investmentsCard(right, m);
+  if (on('accounts')) accountsCard(right, m);
+  if (on('loans')) loansCard(right, m);
+  if (!left.childElementCount) left.remove();
+  if (!right.childElementCount) right.remove();
+  if (cols.childElementCount < 2) cols.classList.add('is-single');
+  if (input.loading) el(root, 'div', 'lg-muted lg-small', input.loading);
+}

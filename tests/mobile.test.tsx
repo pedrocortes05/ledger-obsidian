@@ -116,6 +116,7 @@ test('the plugin still loads its commands when another plugin owns the view', as
     addSettingTab: jest.fn(),
     addRibbonIcon: jest.fn(),
     registerObsidianProtocolHandler: jest.fn(),
+    registerMarkdownCodeBlockProcessor: jest.fn(),
     registerEvent: jest.fn(),
     addCommand: (command: { id: string }) => commands.push(command.id),
     registerView: () => {

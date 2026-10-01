@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "tsc --noEmit --skipLibCheck && node esbuild.config.mjs production",
+    "build:cli": "esbuild cli/main.ts --bundle --platform=node --format=cjs --target=node20 --outfile=bin/finance.cjs --banner:js='#!/usr/bin/env node' --log-level=warning && chmod +x bin/finance.cjs",
     "typecheck": "tsc --noEmit --skipLibCheck",
     "test": "jest",
     "test-watch": "jest --watchAll",
@@ -53,7 +54,8 @@
     "react-dom": "^17.0.2",
     "react-popper": "^2.2.5",
     "styled-components": "5.3.3",
-    "tslib": "^2.3.1"
+    "tslib": "^2.3.1",
+    "yaml": "2"
   },
   "resolutions": {
     "styled-components": "^5",

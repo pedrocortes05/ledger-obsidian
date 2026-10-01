@@ -1,0 +1,246 @@
+/** Dashboard panels: each renders the model as a box `width` columns wide. */
+
+import { FinanceAlert } from '../src/finance/alerts';
+import { FinanceModel, TxRow } from '../src/finance/model';
+import { bar, BLOCKS, bold, box, C, dayMonth, dim, faint, fg, pad, padStart, PALETTE, RGB, sparkline, vis } from './term';
+
+export interface Ctx {
+  m: FinanceModel;
+  alerts: FinanceAlert[];
+  /** Rows of the transactions card, in display order. */
+  rows: TxRow[];
+  selected: number;
+}
+
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export const money = (n: number, cents = false): string =>
+  `${n < 0 ? '−' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 })}`;
+export const compact = (n: number): string => {
+  const a = Math.abs(n);
+  const s = n < 0 ? '−' : '';
+  if (a >= 1e6) return `${s}$${(a / 1e6).toFixed(2)}M`;
+  if (a >= 1e4) return `${s}$${(a / 1e3).toFixed(1)}k`;
+  return money(n);
+};
+const pct = (x: number) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(1)}%`;
+const short = (a: string) => a.split(':').slice(-1)[0];
+const leaf2 = (a: string) => a.split(':').slice(-2).join(':');
+
+/** Left text and right text on one line of width w. */
+const spread = (left: string, right: string, w: number) => `${pad(left, w - vis(right))}${right}`;
+
+/** Months of "usual" spending to compare against: this month counts only the days gone. */
+export const usualMonths = (m: FinanceModel): number => {
+  if (m.period.id !== 'month') return m.period.months;
+  const [y, mo, d] = m.today.split('-').map(Number);
+  return d / new Date(Date.UTC(y, mo, 0)).getUTCDate();
+};
+
+// ------------------------------------------------------------------ hero
+
+export function heroBox(c: Ctx, w: number): string[] {
+  const m = c.m;
+  const inner = w - 4;
+  const ch = m.netWorthChange;
+  const change = ch ? fg(ch.amount >= 0 ? C.income : C.bad, `${ch.amount >= 0 ? '▲' : '▼'} ${money(Math.abs(ch.amount))} ${pct(ch.pct)} since ${dayMonth(ch.since)}`) : '';
+  const runway = m.runway ?? 0;
+  const rc = runway < 3 ? C.bad : runway < 6 ? C.spent : C.income;
+  const lines = [
+    spread(`${bold(fg(C.text, money(m.netWorth)))}  ${change}`, m.source === 'ledger' ? '' : fg(C.spent, 'estimate · $ only'), inner),
+    sparkline(m.history.map((h) => h.netWorth).slice(-Math.min(inner, 36)), C.income),
+    '',
+    spread(`${dim('runway')} ${bold(fg(rc, m.runway !== undefined ? `${m.runway.toFixed(1)} mo` : '—'))} ${bar(runway / 6, 12, rc)}`, `${dim('burn')} ${compact(m.burn)}${dim('/mo')}`, inner),
+    spread(`${dim('liquid')} ${bold(compact(m.liquid))}   ${dim('invested')} ${bold(compact(m.invested))} ${m.basis ? fg(m.invested >= m.basis ? C.income : C.bad, pct((m.invested - m.basis) / m.basis)) : ''}`,
+      m.liabilities ? `${dim('liabilities')} ${compact(m.liabilities)}` : '', inner),
+  ];
+  return box('BALANCE SHEET', lines, w);
+}
+
+// ------------------------------------------------------------------ alerts
+
+const ICON: Record<string, [string, RGB]> = { bad: ['✗', C.bad], warn: ['!', C.spent], info: ['i', C.muted] };
+
+export function alertsBox(c: Ctx, w: number, n: number): string[] {
+  const inner = w - 4;
+  const lines = c.alerts.length ? c.alerts.slice(0, n).map((a) => {
+    const [i, col] = ICON[a.level];
+    return spread(`${fg(col, i)} ${a.text}`, faint(a.source), inner);
+  }) : [dim('Nothing to flag.')];
+  if (c.alerts.length > n) lines[n - 1] = dim(`… ${c.alerts.length - n + 1} more`);
+  return box('ALERTS', lines, w, faint(`${c.alerts.length}`));
+}
+
+// ------------------------------------------------------------------ flow
+
+export function flowBox(c: Ctx, w: number): string[] {
+  const m = c.m;
+  const inner = w - 4;
+  const col = Math.floor(inner / 3);
+  const usual = m.burn ? Math.round((m.expenses / (m.burn * usualMonths(m))) * 100) : undefined;
+  const tile = (label: string, value: string, color: RGB, sub: string) => [pad(dim(label), col), pad(bold(fg(color, value)), col), pad(faint(sub), col)];
+  const t = [
+    tile('income', money(m.income), C.income, m.operatingIncome !== m.income ? `${compact(m.operatingIncome)} operating` : ''),
+    tile('spent', money(m.expenses), C.spent, usual !== undefined ? `${usual}% of usual${m.period.id === 'month' ? ' pace' : ''}` : ''),
+    tile('saved', money(m.saved), m.saved >= 0 ? C.accent : C.bad, m.savingsRate !== undefined ? `${Math.round(m.savingsRate * 100)}% rate` : ''),
+  ];
+  return box('FLOW', [0, 1, 2].map((i) => t.map((x) => x[i]).join('')), w, dim(m.period.label.toLowerCase()));
+}
+
+// ------------------------------------------------------------------ budgets & categories
+
+export function budgetsBox(c: Ctx, w: number): string[] {
+  const m = c.m;
+  if (!m.budgets.length) return [];
+  const inner = w - 4;
+  const [y, mo] = m.today.split('-').map(Number);
+  const elapsed = Number(m.today.slice(8)) / new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  const nameW = Math.min(14, Math.max(...m.budgets.map((b) => short(b.account).length)) + 1);
+  const valW = 18;
+  const bw = Math.max(6, Math.min(40, inner - nameW - valW - 1));
+  const lines = m.budgets.map((b) => {
+    const frac = b.budget ? b.spent / b.budget : 0;
+    const color = frac > 1 ? C.bad : b.pace > 1.2 ? C.spent : C.income;
+    // The bar with a tick where today is in the month.
+    const tick = Math.min(bw - 1, Math.round(elapsed * bw));
+    const full = Math.round(Math.min(1, frac) * bw);
+    let s = '';
+    for (let i = 0; i < bw; i++) s += i === tick ? fg(C.text, '┃') : i < full ? fg(color, '━') : faint('━');
+    return `${pad(short(b.account), nameW)}${s} ${padStart(`${compact(b.spent)} ${faint(`/ ${compact(b.budget)}`)}`, valW)}`;
+  });
+  return box('BUDGETS', lines, w, dim('this month'));
+}
+
+export function categoriesBox(c: Ctx, w: number, n: number): string[] {
+  const m = c.m;
+  if (!m.categories.length) return box('CATEGORIES', [dim('No spending in this period.')], w);
+  const inner = w - 4;
+  const cats = m.categories.slice(0, n);
+  const max = Math.max(...cats.map((x) => Math.max(x.amount, x.budget ?? 0)), 1);
+  const nameW = Math.min(16, Math.max(...cats.map((x) => x.name.length)) + 1);
+  const bw = Math.max(6, Math.min(40, inner - nameW - 20));
+  const usualM = usualMonths(m);
+  const lines = cats.map((x) => {
+    const usual = x.avg3 * usualM;
+    const delta = usual > 0 && usualM >= 0.25 ? x.amount / usual - 1 : undefined;
+    const d = delta === undefined ? '' : fg(delta > 0.15 ? C.spent : delta < -0.15 ? C.income : C.muted, pct(delta));
+    return `${pad(x.name, nameW)}${bar(Math.max(0, x.amount) / max, bw, C.spent)} ${padStart(compact(x.amount), 10)} ${padStart(d, 8)}`;
+  });
+  return box('CATEGORIES', lines, w, dim(`${m.period.label.toLowerCase()} · vs 3-mo avg`));
+}
+
+// ------------------------------------------------------------------ charts
+
+/** Paired income/spent columns per month, `h` rows tall. */
+export function cashflowBox(c: Ctx, w: number, h: number): string[] {
+  const data = c.m.cashflow;
+  const inner = w - 4;
+  const per = Math.max(3, Math.floor(inner / data.length));
+  const bw = Math.max(1, Math.floor((per - 1) / 2));
+  const max = Math.max(...data.map((d) => Math.max(d.income, d.expenses)), 1);
+  const cell = (v: number, row: number, color: RGB) => {
+    const level = (Math.max(0, v) / max) * h - row; // rows from the bottom
+    if (level >= 1) return fg(color, '█'.repeat(bw));
+    if (level <= 0) return ' '.repeat(bw);
+    return fg(color, BLOCKS[Math.max(0, Math.round(level * 8) - 1)].repeat(bw));
+  };
+  const lines: string[] = [];
+  for (let r = h - 1; r >= 0; r--) {
+    lines.push(data.map((d) => pad(`${cell(d.income, r, C.income)}${cell(d.expenses, r, C.spent)}`, per)).join(''));
+  }
+  lines.push(data.map((d) => pad(faint(MON[Number(d.month.slice(5, 7)) - 1].slice(0, per - 1)), per)).join(''));
+  lines.push(`${fg(C.income, '■')} ${dim('income')}  ${fg(C.spent, '■')} ${dim('spent')}  ${dim(`peak ${compact(max)}`)}`);
+  return box('CASH FLOW', lines, w, dim(`${data.length} months`));
+}
+
+/** Net worth as an area chart, `h` rows tall, with the invested value marked. */
+export function networthBox(c: Ctx, w: number, h: number): string[] {
+  const hist = c.m.history;
+  if (hist.length < 2) return box('NET WORTH', [dim('Needs ledger-cli for history.')], w);
+  const inner = w - 4;
+  const labelW = 8;
+  const cols = Math.max(2, inner - labelW);
+  // Resample to one point per column (nearest month).
+  const pts = Array.from({ length: cols }, (_, i) => hist[Math.round((i / Math.max(1, cols - 1)) * (hist.length - 1))]);
+  const lo = Math.min(...pts.map((p) => Math.min(p.netWorth, p.invested))) * 0.95;
+  const hi = Math.max(...pts.map((p) => p.netWorth));
+  const span = hi - lo || 1;
+  const lines: string[] = [];
+  for (let r = h - 1; r >= 0; r--) {
+    let s = '';
+    for (const p of pts) {
+      const level = ((p.netWorth - lo) / span) * h - r;
+      const inv = Math.floor(((p.invested - lo) / span) * h) === r;
+      const ch = level >= 1 ? '█' : level <= 0 ? ' ' : BLOCKS[Math.max(0, Math.round(level * 8) - 1)];
+      s += inv && level >= 1 ? fg(C.accent, '▬') : fg(C.income, ch);
+    }
+    const label = r === h - 1 ? compact(hi) : r === 0 ? compact(lo) : '';
+    lines.push(`${padStart(faint(label), labelW - 1)} ${s}`);
+  }
+  const first = hist[0].date;
+  const last = hist[hist.length - 1].date;
+  const axisW = cols;
+  lines.push(`${' '.repeat(labelW)}${spread(faint(`${MON[Number(first.slice(5, 7)) - 1]} ${first.slice(2, 4)}`), faint(`${MON[Number(last.slice(5, 7)) - 1]} ${last.slice(2, 4)}`), axisW)}`);
+  lines.push(`${fg(C.income, '■')} ${dim('net worth')}  ${fg(C.accent, '▬')} ${dim('invested')}`);
+  return box('NET WORTH', lines, w, dim(`${hist.length} months`));
+}
+
+// ------------------------------------------------------------------ lists
+
+export function investmentsBox(c: Ctx, w: number): string[] {
+  const hs = c.m.holdings;
+  if (!hs.length) return [];
+  const inner = w - 4;
+  const total = hs.reduce((a, h) => a + h.market, 0) || 1;
+  let alloc = '';
+  let used = 0;
+  hs.forEach((h, i) => {
+    const n = i === hs.length - 1 ? inner - used : Math.max(1, Math.round((h.market / total) * inner));
+    alloc += fg(PALETTE[i % PALETTE.length], '█'.repeat(Math.max(0, n)));
+    used += n;
+  });
+  const lines = [alloc, ...hs.map((h, i) => {
+    const gain = h.market - h.basis;
+    const g = h.basis ? fg(gain >= 0 ? C.income : C.bad, `${pct(gain / h.basis)} ${compact(gain)}`) : '';
+    return spread(`${fg(PALETTE[i % PALETTE.length], '●')} ${pad(h.group, 8)} ${padStart(bold(compact(h.market)), 9)} ${faint(`${Math.round((h.market / total) * 100)}%`)}`, g, inner);
+  })];
+  return box('INVESTMENTS', lines, w);
+}
+
+export function accountsBox(c: Ctx, w: number, n: number): string[] {
+  const inner = w - 4;
+  const list = c.m.accounts.filter((a) => Math.abs(a.amount) >= 1 && !a.account.startsWith('Assets:Loans'));
+  const lines = list.slice(0, n).map((a) => spread(leaf2(a.account.replace(/^Assets:(Banking:)?/, '')), a.amount < 0 ? fg(C.bad, compact(a.amount)) : compact(a.amount), inner));
+  if (list.length > n) lines.push(faint(`… ${list.length - n} more`));
+  return box('ACCOUNTS', lines, w);
+}
+
+export function loansBox(c: Ctx, w: number, n: number): string[] {
+  const loans = c.m.loans;
+  if (!loans.length) return [];
+  const inner = w - 4;
+  const net = loans.reduce((a, l) => a + l.amount, 0);
+  const shown = loans.length > n ? [...loans.slice(0, Math.max(1, n - 2)), ...loans.slice(-Math.min(2, n - 1))] : loans;
+  const lines = shown.map((l) => spread(l.name, `${faint(l.amount >= 0 ? 'owes you' : 'you owe')} ${fg(l.amount >= 0 ? C.income : C.bad, compact(Math.abs(l.amount)))}`, inner));
+  if (shown.length < loans.length) lines.push(faint(`… ${loans.length - shown.length} more`));
+  return box('LOANS', lines, w, `${faint('net')} ${fg(net >= 0 ? C.income : C.bad, compact(net))}`);
+}
+
+/** Transactions: unreviewed first, then the latest. The selected row is highlighted. */
+export function recentBox(c: Ctx, w: number, n: number, focus: boolean): string[] {
+  const inner = w - 4;
+  const rows = c.rows;
+  // Scroll so the selection stays visible.
+  const start = Math.max(0, Math.min(c.selected - Math.floor(n / 2), rows.length - n));
+  const lines = rows.slice(start, start + n).map((r, k) => {
+    const i = start + k;
+    const sel = focus && i === c.selected;
+    const income = r.account.startsWith('Income');
+    const amt = money(income ? -r.amount : r.amount, true);
+    const left = `${sel ? fg(C.accent, '▸') : ' '} ${r.unreviewed ? fg(C.spent, pad(dayMonth(r.date), 7)) : faint(pad(dayMonth(r.date), 7))}${sel ? bold(r.payee) : r.payee} ${faint(short(r.account))}`;
+    return spread(left, `${r.unreviewed ? fg(C.spent, '● ') : ''}${income ? fg(C.income, amt) : amt}`, inner);
+  });
+  if (!rows.length) lines.push(dim('No transactions.'));
+  const unrev = c.m.unreviewed.length;
+  return box('TRANSACTIONS', lines, w, unrev ? fg(C.spent, `${unrev} to review`) : faint(`${rows.length}`));
+}

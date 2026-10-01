@@ -1,0 +1,336 @@
+/**
+ * `finance` — the finance dashboard in a terminal, from the same model and
+ * alerts as the Obsidian ```ledger-dashboard```.
+ *
+ * Interactive by default (like btop): full screen, redrawn on resize, two
+ * columns when wide, cards dropped by priority when short, reloaded when the
+ * ledger file changes. `--once` prints a single snapshot.
+ *
+ *   finance [--once] [--period month|last-month|3m|ytd|12m|all] [--preset all|overview|spending|wealth|review] [--vault PATH]
+ *
+ * Keys: ↑↓/jk select · ↵ details · a add · v mark reviewed · ←→ period
+ *       1-0 toggle cards · p preset · m cards menu · r refresh · q quit
+ * Env:  FINANCE_VAULT, NO_COLOR.
+ */
+
+import { readFileSync, unwatchFile, watchFile, writeFileSync } from 'fs';
+import { homedir } from 'os';
+import { join } from 'path';
+import { financeAlerts } from '../src/finance/alerts';
+import { buildModel, DEFAULT_CONFIG, FinanceModel, PERIODS, PeriodId, TxRow } from '../src/finance/model';
+import { deleteBlock, insertTransaction, replaceBlock } from '../src/file-edits';
+import { removeTag } from '../src/transaction-utils';
+import { CardId, Visibility } from './cards';
+import { load, Loaded, today } from './load';
+import { AddForm, CardsMenu, Confirm, Overlay, TxDetail } from './overlays';
+import * as P from './panels';
+import { bold, C, cut, dim, fg, inverse, pad, setColor, shortDate, splice, vis } from './term';
+
+// ------------------------------------------------------------------ args & env
+
+const argv = process.argv.slice(2);
+const flag = (name: string) => argv.includes(`--${name}`);
+const opt = (name: string) => {
+  const i = argv.indexOf(`--${name}`);
+  return i >= 0 ? argv[i + 1] : undefined;
+};
+const KEYS = '↑↓ select · ↵ details · a add · v reviewed · ←→ period · 1-0 cards · p preset · m menu · r refresh · q quit';
+if (flag('help') || flag('h')) {
+  console.log(['usage: finance [--once] [--period month|last-month|3m|ytd|12m|all] [--preset all|overview|spending|wealth|review] [--vault PATH]', `keys:  ${KEYS}`].join('\n'));
+  process.exit(0);
+}
+const VAULT = opt('vault') ?? process.env.FINANCE_VAULT ?? join(homedir(), 'Documents/Vault');
+const INTERACTIVE = !flag('once') && !!process.stdout.isTTY && !!process.stdin.isTTY;
+setColor(!process.env.NO_COLOR && (process.stdout.isTTY ?? false));
+
+// ------------------------------------------------------------------ layout
+
+interface Part {
+  id: CardId;
+  make: (size: number) => string[];
+  min?: number;
+  max?: number;
+}
+
+/** Stack one column's cards into `avail` rows; elastic cards share what's left, the rest drop from the bottom. */
+function column(parts: Part[], avail: number): string[] {
+  const sizes = parts.map((p) => p.min ?? 0);
+  const height = () => parts.reduce((a, p, i) => a + p.make(sizes[i]).length, 0);
+  let spare = avail - height();
+  for (let i = 0; i < parts.length && spare > 0; i++) {
+    const p = parts[i];
+    if (p.max === undefined) continue;
+    const grow = Math.min(spare, p.max - sizes[i]);
+    if (grow <= 0) continue;
+    const before = p.make(sizes[i]).length;
+    sizes[i] += grow;
+    spare -= p.make(sizes[i]).length - before;
+  }
+  const out: string[] = [];
+  parts.forEach((p, i) => {
+    const lines = p.make(sizes[i]);
+    if (lines.length && out.length + lines.length <= avail) out.push(...lines);
+  });
+  return out;
+}
+
+function layout(c: P.Ctx, cols: number, rows: number, full: boolean, show: Visibility, focus: boolean): string[] {
+  const W = Math.max(64, cols);
+  const left = `${fg(C.income, '$')} ${bold('FINANCE')}`;
+  const preset = show.preset();
+  const periods = W < 110 ? dim(`◂ ${c.m.period.label} ▸`) : PERIODS.map((p) => (p.id === c.m.period.id ? inverse(` ${p.label} `) : dim(` ${p.label} `))).join('');
+  const right = dim(`${preset ? `${preset} · ` : ''}${shortDate(c.m.today)}`);
+  const header = `${pad(`${left}  ${periods}`, W - vis(right))}${right}`;
+  const avail = full ? 10000 : rows - 2;
+
+  const parts = (w: number): Record<CardId, Part> => ({
+    hero: { id: 'hero', make: () => P.heroBox(c, w) },
+    alerts: { id: 'alerts', make: (n) => P.alertsBox(c, w, n), min: full ? 12 : 2, max: 12 },
+    flow: { id: 'flow', make: () => P.flowBox(c, w) },
+    budgets: { id: 'budgets', make: () => P.budgetsBox(c, w) },
+    categories: { id: 'categories', make: (n) => P.categoriesBox(c, w, n), min: full ? 10 : 3, max: 12 },
+    recent: { id: 'recent', make: (n) => P.recentBox(c, w, n, focus), min: full ? 16 : 3, max: 40 },
+    cashflow: { id: 'cashflow', make: (h) => P.cashflowBox(c, w, h), min: full ? 8 : 4, max: 12 },
+    networth: { id: 'networth', make: (h) => P.networthBox(c, w, h), min: full ? 8 : 4, max: 12 },
+    investments: { id: 'investments', make: () => P.investmentsBox(c, w) },
+    accounts: { id: 'accounts', make: (n) => P.accountsBox(c, w, n), min: full ? 12 : 3, max: 16 },
+    loans: { id: 'loans', make: (n) => P.loansBox(c, w, n), min: full ? 10 : 3, max: 12 },
+  });
+  const pick = (w: number, ids: CardId[]) => { const all = parts(w); return ids.filter((id) => show.has(id)).map((id) => all[id]); };
+
+  const LEFT: CardId[] = ['hero', 'alerts', 'flow', 'budgets', 'recent', 'categories'];
+  const RIGHT: CardId[] = ['cashflow', 'networth', 'investments', 'accounts', 'loans'];
+  const ONE: CardId[] = ['hero', 'alerts', 'flow', 'budgets', 'recent', 'categories', 'cashflow', 'networth', 'investments', 'accounts', 'loans'];
+
+  if (W >= 150 && LEFT.some((id) => show.has(id)) && RIGHT.some((id) => show.has(id))) {
+    const lw = Math.floor(W * 0.55);
+    const rw = W - lw - 1;
+    const L = column(pick(lw, LEFT), avail);
+    const R = column(pick(rw, RIGHT), avail);
+    const n = Math.max(L.length, R.length);
+    return [header, ...Array.from({ length: n }, (_, i) => `${pad(L[i] ?? '', lw)} ${R[i] ?? ''}`)];
+  }
+  const w = Math.min(W, 120);
+  return [header, ...column(pick(w, ONE), avail)];
+}
+
+function compose(base: string[], overlay: string[], cols: number): string[] {
+  const out = [...base];
+  const w = Math.max(...overlay.map(vis));
+  const top = Math.max(1, Math.floor((base.length - overlay.length) / 3));
+  const left = Math.max(0, Math.floor((cols - w) / 2));
+  overlay.forEach((line, i) => {
+    out[top + i] = splice(out[top + i] ?? '', left, line);
+  });
+  return out;
+}
+
+// ------------------------------------------------------------------ app
+
+class App {
+  private data?: Loaded;
+  private error = '';
+  private period: PeriodId = (PERIODS.find((p) => p.id === opt('period'))?.id) ?? 'month';
+  private selected = 0;
+  private overlay?: { o: Overlay; onSubmit?: () => void };
+  private status = '';
+  private flash = '';
+  private updated = new Date();
+  private show = new Visibility(opt('preset'));
+  private loading?: Promise<void>;
+  /** Our own writes to the ledger, so the watcher doesn't reload twice. */
+  private selfWrite = 0;
+
+  async load(): Promise<void> {
+    if (this.loading) return this.loading;
+    this.status = 'valuing with ledger-cli…';
+    this.draw();
+    this.loading = load(VAULT).then((d) => {
+      this.data = d;
+      this.error = '';
+      this.updated = new Date();
+    }).catch((e) => {
+      this.error = (e as Error).message;
+    }).finally(() => {
+      this.loading = undefined;
+      this.status = '';
+      this.draw();
+    });
+    return this.loading;
+  }
+
+  private model(): FinanceModel | undefined {
+    const d = this.data;
+    return d && buildModel(d.valued, d.cache.transactions, d.budgets, DEFAULT_CONFIG, today(), this.period);
+  }
+
+  private rows(m: FinanceModel): TxRow[] {
+    return [...m.unreviewed, ...m.recent.filter((r) => !r.unreviewed)].slice(0, 300);
+  }
+
+  private ctx(): P.Ctx | undefined {
+    const m = this.model();
+    if (!m || !this.data) return undefined;
+    const alerts = financeAlerts(m, this.data.alerts, this.data.cache.parsingErrors.length);
+    if (this.data.note) alerts.unshift({ level: 'info', source: 'valuation', text: this.data.note });
+    const rows = this.rows(m);
+    this.selected = Math.max(0, Math.min(this.selected, rows.length - 1));
+    return { m, alerts, rows, selected: this.selected };
+  }
+
+  draw(): void {
+    const cols = process.stdout.columns || 100;
+    const rows = process.stdout.rows || 40;
+    const c = this.ctx();
+    if (!INTERACTIVE) {
+      if (c) process.stdout.write(`${layout(c, Math.min(cols, 120), 1000, true, this.show, false).join('\n')}\n`);
+      else if (this.error) process.stderr.write(`finance: ${this.error}\n`);
+      return;
+    }
+    let lines = c ? layout(c, cols, rows, false, this.show, true).slice(0, rows - 1)
+      : [`${fg(C.income, '$')} ${bold('FINANCE')}`, '', this.error ? fg(C.bad, this.error) : dim('Valuing your ledger…')];
+    while (lines.length < rows - 1) lines.push('');
+    if (this.overlay) lines = compose(lines, this.overlay.o.render(Math.min(cols - 4, 110)), cols);
+    lines = lines.slice(0, rows - 1).map((l) => cut(l, cols));
+    const keys = this.overlay ? '' : KEYS.split(' · ')
+      .map((k) => { const [key, ...rest] = k.split(' '); return `${inverse(` ${key} `)} ${rest.join(' ')}`; }).join(' ');
+    const right = dim(`${this.flash || this.status || `updated ${this.updated.toTimeString().slice(0, 5)}`}  ${cols}×${rows}`);
+    const statusLine = `${pad(cut(keys, Math.max(0, cols - vis(right) - 1)), cols - vis(right))}${right}`;
+    process.stdout.write(`\x1b[H${lines.map((l) => pad(l, cols)).join('\n')}\n${cut(statusLine, cols)}\x1b[J`);
+  }
+
+  private say(msg: string): void {
+    this.flash = msg;
+    setTimeout(() => { if (this.flash === msg) { this.flash = ''; this.draw(); } }, 4000);
+  }
+
+  private ledgerPath(): string {
+    return join(VAULT, this.data!.settings.ledgerFile);
+  }
+
+  /** Edit the ledger file (re-read first, so edits made in Obsidian meanwhile are kept), then revalue. */
+  private edit(fn: (contents: string) => string, done: string): void {
+    try {
+      const path = this.ledgerPath();
+      const next = fn(readFileSync(path, 'utf8'));
+      this.selfWrite = Date.now();
+      writeFileSync(path, next);
+      this.say(done);
+      void this.load();
+    } catch (e) {
+      this.say(`not saved: ${(e as Error).message}`);
+    }
+  }
+
+  private current(): TxRow | undefined {
+    return this.ctx()?.rows[this.selected];
+  }
+
+  private review(row: TxRow): void {
+    this.edit((s) => replaceBlock(s, row.tx.block, removeTag(row.tx.block.block, DEFAULT_CONFIG.reviewTag)), `reviewed ${row.payee}`);
+  }
+
+  private openAdd(init: ConstructorParameters<typeof AddForm>[3] = {}): void {
+    if (!this.data) return;
+    const form = new AddForm(this.data.cache, this.data.settings, today(), init);
+    this.overlay = {
+      o: form,
+      onSubmit: () => { if (form.text) this.edit((s) => insertTransaction(s, form.text!, form.date), 'transaction added'); },
+    };
+  }
+
+  private openDetail(): void {
+    const row = this.current();
+    if (!row) return;
+    const d = new TxDetail(row);
+    this.overlay = {
+      o: d,
+      onSubmit: () => {
+        if (d.action === 'review') this.review(row);
+        else if (d.action === 'clone') this.openAdd({ payee: row.payee });
+        else if (d.action === 'delete') {
+          this.overlay = {
+            o: new Confirm('DELETE', [`Delete ${bold(row.payee)} ${dim(`(${shortDate(row.date)})`)} from the ledger?`]),
+            onSubmit: () => this.edit((s) => deleteBlock(s, row.tx.block), `deleted ${row.payee}`),
+          };
+        }
+      },
+    };
+  }
+
+  private shiftPeriod(d: 1 | -1): void {
+    const i = PERIODS.findIndex((p) => p.id === this.period);
+    this.period = PERIODS[(i + d + PERIODS.length) % PERIODS.length].id;
+  }
+
+  private onKey(k: string): void {
+    if (this.overlay) {
+      const current = this.overlay;
+      const res = current.o.key(k);
+      if (res === 'close') this.overlay = undefined;
+      if (res === 'submit') {
+        this.overlay = undefined;
+        current.onSubmit?.();
+      }
+      this.draw();
+      return;
+    }
+    const n = this.ctx()?.rows.length ?? 0;
+    if (k === 'q' || k === '\x03') process.exit(0);
+    else if (k === 'r') { void this.load(); return; }
+    else if (k === '\x1b[D' || k === '[' || k === 'h') this.shiftPeriod(-1);
+    else if (k === '\x1b[C' || k === ']' || k === 'l') this.shiftPeriod(1);
+    else if (k === '\x1b[A' || k === 'k') this.selected = Math.max(0, this.selected - 1);
+    else if (k === '\x1b[B' || k === 'j') this.selected = Math.min(n - 1, this.selected + 1);
+    else if (k === '\x1b[5~') this.selected = Math.max(0, this.selected - 10);
+    else if (k === '\x1b[6~') this.selected = Math.min(n - 1, this.selected + 10);
+    else if (k === 'g') this.selected = 0;
+    else if (k === '\r' || k === '\n') this.openDetail();
+    else if (k === 'a') this.openAdd();
+    else if (k === 'v') { const r = this.current(); if (r?.unreviewed) this.review(r); else this.say('already reviewed'); }
+    else if (/^[0-9]$/.test(k)) { const id = this.show.byKey(k); if (id) this.show.toggle(id); }
+    else if (k === 'p') this.say(`preset: ${this.show.cycle()}`);
+    else if (k === 'm') this.overlay = { o: new CardsMenu(this.show) };
+    this.draw();
+  }
+
+  async run(): Promise<void> {
+    if (!INTERACTIVE) {
+      await this.load();
+      if (!this.data) process.exit(1);
+      return;
+    }
+    const out = process.stdout;
+    out.write('\x1b[?1049h\x1b[?25l');
+    process.on('exit', () => {
+      out.write('\x1b[?25h\x1b[?1049l');
+      if (process.stdin.isTTY) process.stdin.setRawMode(false);
+    });
+    process.on('SIGINT', () => process.exit(0));
+    process.on('SIGTERM', () => process.exit(0));
+    out.on('resize', () => this.draw());
+    process.stdin.setRawMode(true);
+    process.stdin.resume();
+    process.stdin.setEncoding('utf8');
+    // One read can hold several keys (typing fast, a held arrow, a paste).
+    process.stdin.on('data', (chunk: string) => {
+      for (const k of chunk.match(/\x1b\[[0-9;]*[~A-Za-z]|\x1b.?|[\s\S]/gu) ?? []) this.onKey(k);
+    });
+
+    await this.load();
+    // Reload when the ledger changes elsewhere (Obsidian, an editor, an import).
+    if (this.data) {
+      const path = this.ledgerPath();
+      watchFile(path, { interval: 2000 }, () => {
+        if (Date.now() - this.selfWrite < 3000) return;
+        this.say('ledger changed — reloading');
+        void this.load();
+      });
+      process.on('exit', () => unwatchFile(path));
+    }
+    // A new day changes "this month" and the alerts.
+    setInterval(() => this.draw(), 60 * 1000);
+  }
+}
+
+void new App().run();

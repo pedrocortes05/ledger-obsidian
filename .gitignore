@@ -20,3 +20,9 @@ data.json
 
 # Build cache
 node_modules/.cache
+
+# Previews
+.test-build
+
+# Terminal app bundle (npm run build:cli)
+bin/
