@@ -110,7 +110,7 @@ resize, uses two columns when the terminal is wide, and reloads when the
 ledger file changes.
 
 ```
-finance [--once] [--period ytd] [--preset all|overview|spending|wealth|review] [--vault PATH]
+finance [--once] [--period ytd] [--preset all|overview|spending|wealth|review] [--account ACCOUNT] [--vault PATH]
 ```
 
 | Keys | Action |
@@ -120,6 +120,10 @@ finance [--once] [--period ytd] [--preset all|overview|spending|wealth|review] [
 | `a` | Add a transaction (autofills from the payee) |
 | `e` | Edit the selected transaction: postings, splits, budget lines, tags and metadata |
 | `E` | Edit it as text in `$VISUAL` / `$EDITOR` |
+| `f` | Show one account's register: what hit it, a running balance and the period total |
+| Space / `*` | In a register, mark a row / all rows; the title shows the marked total |
+| `M` | Move the marked postings (or the selected one) to another account, after a preview |
+| Esc | Clear marks, then the account filter |
 | `v` | Mark the selected transaction reviewed |
 | ←→ | Change period |
 | `1`–`0` | Toggle cards |

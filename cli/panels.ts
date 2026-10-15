@@ -2,7 +2,8 @@
 
 import { FinanceAlert } from '../src/finance/alerts';
 import { FinanceModel, TxRow } from '../src/finance/model';
-import { bar, BLOCKS, bold, box, C, dayMonth, dim, faint, fg, pad, padStart, PALETTE, RGB, sparkline, vis } from './term';
+import { Register, txKey } from '../src/finance/register';
+import { bar, BLOCKS, bold, box, C, cut, dayMonth, dim, faint, fg, pad, padStart, PALETTE, RGB, sparkline, vis } from './term';
 
 export interface Ctx {
   m: FinanceModel;
@@ -10,6 +11,10 @@ export interface Ctx {
   /** Rows of the transactions card, in display order. */
   rows: TxRow[];
   selected: number;
+  /** Set when the transactions card is filtered to one account. */
+  register?: Register;
+  /** txKey()s of marked transactions. */
+  marked: Set<string>;
 }
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -243,4 +248,31 @@ export function recentBox(c: Ctx, w: number, n: number, focus: boolean): string[
   if (!rows.length) lines.push(dim('No transactions.'));
   const unrev = c.m.unreviewed.length;
   return box('TRANSACTIONS', lines, w, unrev ? fg(C.spent, `${unrev} to review`) : faint(`${rows.length}`));
+}
+
+/** The transactions card filtered to one account: amount that hit it and running balance, with marks. */
+export function registerBox(c: Ctx, w: number, n: number, focus: boolean): string[] {
+  const reg = c.register!;
+  const inner = w - 4;
+  const rows = reg.rows;
+  // The summary and its rule take two of the card's n lines.
+  n = Math.max(1, n - 2);
+  const start = Math.max(0, Math.min(c.selected - Math.floor(n / 2), rows.length - n));
+  const amtW = 13;
+  const balW = 13;
+  const amt = (v: number, cur: string) => (cur === '$' ? money(v, true) : `${v.toFixed(2)} ${cur}`);
+  const lines = rows.slice(start, start + n).map((r, k) => {
+    const i = start + k;
+    const sel = focus && i === c.selected;
+    const mark = c.marked.has(txKey(r.tx)) ? fg(C.accent, '●') : r.unreviewed ? fg(C.spent, '·') : ' ';
+    const left = `${sel ? fg(C.accent, '▸') : ' '}${mark} ${faint(pad(dayMonth(r.date), 7))}${sel ? bold(r.payee) : r.payee} ${faint(r.account)}`;
+    const right = `${padStart(r.amount < 0 ? fg(C.bad, amt(r.amount, r.commodity)) : fg(C.income, amt(r.amount, r.commodity)), amtW)} ${padStart(faint(amt(r.balance, r.commodity)), balW)}`;
+    return `${pad(cut(left, inner - amtW - balW - 2), inner - amtW - balW - 1)}${right}`;
+  });
+  if (!rows.length) lines.push(dim(`No postings to ${reg.account} in ${c.m.period.label.toLowerCase()}.`));
+  const markedRows = rows.filter((r) => c.marked.has(txKey(r.tx)));
+  const markedSum = markedRows.reduce((s, r) => s + r.amount, 0);
+  const marks = markedRows.length ? `${fg(C.accent, `● ${markedRows.length} marked = ${money(markedSum, true)}`)}  ` : '';
+  const summary = `${bold(reg.account)}  ${faint(`${rows.length} in ${c.m.period.label.toLowerCase()} · total`)} ${money(reg.total, true)}  ${faint('· balance')} ${money(reg.balance)}`;
+  return box('TRANSACTIONS', [cut(summary, inner), faint('─'.repeat(inner)), ...lines], w, marks.trim() || faint('register'));
 }

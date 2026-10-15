@@ -6,10 +6,12 @@
  * columns when wide, cards dropped by priority when short, reloaded when the
  * ledger file changes. `--once` prints a single snapshot.
  *
- *   finance [--once] [--period month|last-month|3m|ytd|12m|all] [--preset all|overview|spending|wealth|review] [--vault PATH]
+ *   finance [--once] [--period month|last-month|3m|ytd|12m|all] [--preset all|overview|spending|wealth|review]
+ *           [--account ACCOUNT] [--vault PATH]
  *
  * Keys: ↑↓/jk select · ↵ details · a add · e edit · E edit in $EDITOR
- *       v mark reviewed · ←→ period
+ *       v mark reviewed · ←→ period · f account register (space mark, * all,
+ *       M move marked postings to another account, esc back)
  *       1-0 toggle cards · p preset · m cards menu · r refresh · q quit
  * Env:  FINANCE_VAULT, NO_COLOR.
  */
@@ -24,10 +26,13 @@ import { deleteBlock, insertTransaction, replaceBlock } from '../src/file-edits'
 import { removeTag } from '../src/transaction-utils';
 import { CardId, Visibility } from './cards';
 import { load, Loaded, today } from './load';
-import { CardsMenu, Confirm, Overlay, TxDetail, TxForm } from './overlays';
+import { AccountPrompt, CardsMenu, Confirm, Overlay, TxDetail, TxForm } from './overlays';
+import { register, RegisterRow, txKey, under, withParents } from '../src/finance/register';
+import { buildTransactionText, FormContext, initialValues, splitVirtual } from '../src/form-logic';
+import { dealiasAccount } from '../src/account-utils';
 import type { Operation } from '../src/modals';
 import * as P from './panels';
-import { bold, C, cut, dim, fg, inverse, pad, setColor, shortDate, splice, vis } from './term';
+import { bold, C, cut, dayMonth, dim, fg, inverse, pad, setColor, shortDate, splice, vis } from './term';
 
 // ------------------------------------------------------------------ args & env
 
@@ -37,9 +42,10 @@ const opt = (name: string) => {
   const i = argv.indexOf(`--${name}`);
   return i >= 0 ? argv[i + 1] : undefined;
 };
-const KEYS = '↑↓ select · ↵ details · a add · e edit · v reviewed · ←→ period · 1-0 cards · p preset · m menu · r refresh · q quit';
+const KEYS = '↑↓ select · ↵ details · a add · e edit · v reviewed · ←→ period · f account · 1-0 cards · p preset · m menu · r refresh · q quit';
+const REGISTER_KEYS = '↑↓ select · space mark · * mark all · M move to account · ↵ details · e edit · v reviewed · ←→ period · f account · esc back · q quit';
 if (flag('help') || flag('h')) {
-  console.log(['usage: finance [--once] [--period month|last-month|3m|ytd|12m|all] [--preset all|overview|spending|wealth|review] [--vault PATH]', `keys:  ${KEYS}`].join('\n'));
+  console.log(['usage: finance [--once] [--period month|last-month|3m|ytd|12m|all] [--preset all|overview|spending|wealth|review] [--account ACCOUNT] [--vault PATH]', `keys:  ${KEYS}`].join('\n'));
   process.exit(0);
 }
 const VAULT = opt('vault') ?? process.env.FINANCE_VAULT ?? join(homedir(), 'Documents/Vault');
@@ -92,7 +98,7 @@ function layout(c: P.Ctx, cols: number, rows: number, full: boolean, show: Visib
     flow: { id: 'flow', make: () => P.flowBox(c, w) },
     budgets: { id: 'budgets', make: () => P.budgetsBox(c, w) },
     categories: { id: 'categories', make: (n) => P.categoriesBox(c, w, n), min: full ? 10 : 3, max: 12 },
-    recent: { id: 'recent', make: (n) => P.recentBox(c, w, n, focus), min: full ? 16 : 3, max: 40 },
+    recent: { id: 'recent', make: (n) => (c.register ? P.registerBox(c, w, n, focus) : P.recentBox(c, w, n, focus)), min: full ? 16 : 3, max: 40 },
     cashflow: { id: 'cashflow', make: (h) => P.cashflowBox(c, w, h), min: full ? 8 : 4, max: 12 },
     networth: { id: 'networth', make: (h) => P.networthBox(c, w, h), min: full ? 8 : 4, max: 12 },
     investments: { id: 'investments', make: () => P.investmentsBox(c, w) },
@@ -143,6 +149,10 @@ class App {
   private loading?: Promise<void>;
   /** Our own writes to the ledger, so the watcher doesn't reload twice. */
   private selfWrite = 0;
+  /** Account the transactions card is filtered to (a register), if any. */
+  private filter = opt('account');
+  /** txKey()s of marked register rows. */
+  private marked = new Set<string>();
 
   async load(): Promise<void> {
     if (this.loading) return this.loading;
@@ -176,9 +186,10 @@ class App {
     if (!m || !this.data) return undefined;
     const alerts = financeAlerts(m, this.data.alerts, this.data.cache.parsingErrors.length);
     if (this.data.note) alerts.unshift({ level: 'info', source: 'valuation', text: this.data.note });
-    const rows = this.rows(m);
+    const reg = this.filter ? register(this.data.cache.transactions, this.filter, m.period, DEFAULT_CONFIG.reviewTag) : undefined;
+    const rows = reg ? reg.rows : this.rows(m);
     this.selected = Math.max(0, Math.min(this.selected, rows.length - 1));
-    return { m, alerts, rows, selected: this.selected };
+    return { m, alerts, rows, selected: this.selected, register: reg, marked: this.marked };
   }
 
   draw(): void {
@@ -195,7 +206,7 @@ class App {
     while (lines.length < rows - 1) lines.push('');
     if (this.overlay) lines = compose(lines, this.overlay.o.render(Math.min(cols - 4, 110)), cols);
     lines = lines.slice(0, rows - 1).map((l) => cut(l, cols));
-    const keys = this.overlay ? '' : KEYS.split(' · ')
+    const keys = this.overlay ? '' : (this.filter ? REGISTER_KEYS : KEYS).split(' · ')
       .map((k) => { const [key, ...rest] = k.split(' '); return `${inverse(` ${key} `)} ${rest.join(' ')}`; }).join(' ');
     const right = dim(`${this.flash || this.status || `updated ${this.updated.toTimeString().slice(0, 5)}`}  ${cols}×${rows}`);
     const statusLine = `${pad(cut(keys, Math.max(0, cols - vis(right) - 1)), cols - vis(right))}${right}`;
@@ -293,6 +304,101 @@ class App {
     };
   }
 
+  // ---------------------------------------------------------------- register
+
+  /** Every account and parent, most used first, for the pickers. */
+  private accountPool(): string[] {
+    const c = this.data!.cache;
+    const used = c.accountsByUsage;
+    return [...new Set([...used, ...withParents(c.accounts).sort()])];
+  }
+
+  private pickFilter(): void {
+    if (!this.data) return;
+    const p = new AccountPrompt('ACCOUNT', 'Show the register of one account (and its sub-accounts). Empty shows all transactions.', this.accountPool(), this.filter ?? '');
+    this.overlay = {
+      o: p,
+      onSubmit: () => {
+        this.filter = p.value || undefined;
+        this.marked.clear();
+        this.selected = 0;
+        if (this.filter && !this.show.has('recent')) this.show.toggle('recent');
+      },
+    };
+  }
+
+  private registerRows(): RegisterRow[] {
+    return (this.ctx()?.register?.rows ?? []) as RegisterRow[];
+  }
+
+  private toggleMark(advance: boolean): void {
+    if (!this.filter) return this.say('press f to pick an account first');
+    const row = this.registerRows()[this.selected];
+    if (!row) return;
+    const key = txKey(row.tx);
+    if (this.marked.has(key)) this.marked.delete(key); else this.marked.add(key);
+    if (advance) this.selected = Math.min(this.registerRows().length - 1, this.selected + 1);
+  }
+
+  private toggleAll(): void {
+    if (!this.filter) return this.say('press f to pick an account first');
+    const keys = this.registerRows().map((r) => txKey(r.tx));
+    const all = keys.every((k) => this.marked.has(k));
+    keys.forEach((k) => (all ? this.marked.delete(k) : this.marked.add(k)));
+  }
+
+  /** Marked rows (in this period), or the selected row when nothing is marked. */
+  private targets(): RegisterRow[] {
+    const rows = this.registerRows();
+    const marked = rows.filter((r) => this.marked.has(txKey(r.tx)));
+    return marked.length ? marked : rows.slice(this.selected, this.selected + 1);
+  }
+
+  private pickMove(): void {
+    const from = this.filter;
+    if (!from || !this.data) return this.say('press f to pick an account first');
+    const rows = this.targets();
+    if (!rows.length) return;
+    const p = new AccountPrompt('MOVE TO', `Move the ${from} posting of ${rows.length} transaction${rows.length > 1 ? 's' : ''} to another account. Sub-accounts move along (${from}:X → <new>:X).`, this.accountPool(), '', true);
+    this.overlay = {
+      o: p,
+      onSubmit: () => {
+        const to = p.value;
+        if (!to || to === from) return;
+        const total = rows.reduce((s, r) => s + r.amount, 0);
+        const list = rows.slice(0, 10).map((r) => `  ${dim(dayMonth(r.date).padEnd(7))}${pad(r.payee, 34)} ${P.money(r.amount, true)}`);
+        if (rows.length > 10) list.push(dim(`  … ${rows.length - 10} more`));
+        this.overlay = {
+          o: new Confirm('MOVE', [`Move ${bold(String(rows.length))} posting${rows.length > 1 ? 's' : ''} (${bold(P.money(total, true))})`, `from ${bold(from)}`, `to   ${bold(to)}?`, ...(this.accountPool().includes(to) ? [] : [fg(C.spent, `${to} is a new account — check the spelling.`)]), '', ...list]),
+          onSubmit: () => this.movePostings(rows, from, to),
+        };
+      },
+    };
+  }
+
+  /** Re-point the postings under `from` to `to` with the form logic, all in one write. */
+  private movePostings(rows: RegisterRow[], from: string, to: string): void {
+    const d = this.data!;
+    try {
+      const edits = rows.map((r) => {
+        const ctx: FormContext = { operation: 'modify', settings: d.settings, txCache: d.cache, initialState: r.tx };
+        const { values, leadingComments } = initialValues(ctx);
+        values.lines = values.lines.map((l) => {
+          const { account } = splitVirtual(l.account, l.virtual);
+          const real = dealiasAccount(account, d.cache.aliases);
+          return under(real, from) ? { ...l, account: to + real.slice(from.length) } : l;
+        });
+        return { block: r.tx.block, text: buildTransactionText(values, ctx, leadingComments) };
+      });
+      // Bottom-up, so earlier line numbers stay valid.
+      edits.sort((a, b) => b.block.firstLine - a.block.firstLine);
+      this.marked.clear();
+      this.edit((s) => edits.reduce((acc, e) => replaceBlock(acc, e.block, e.text), s), `moved ${edits.length} posting${edits.length > 1 ? 's' : ''} to ${to}`);
+    } catch (e) {
+      this.say(`not moved: ${(e as Error).message}`);
+    }
+  }
+
   private shiftPeriod(d: 1 | -1): void {
     const i = PERIODS.findIndex((p) => p.id === this.period);
     this.period = PERIODS[(i + d + PERIODS.length) % PERIODS.length].id;
@@ -328,6 +434,14 @@ class App {
     else if (/^[0-9]$/.test(k)) { const id = this.show.byKey(k); if (id) this.show.toggle(id); }
     else if (k === 'p') this.say(`preset: ${this.show.cycle()}`);
     else if (k === 'm') this.overlay = { o: new CardsMenu(this.show) };
+    else if (k === 'f') this.pickFilter();
+    else if (k === ' ') this.toggleMark(true);
+    else if (k === '*') this.toggleAll();
+    else if (k === 'M') this.pickMove();
+    else if (k === '\x1b') {
+      if (this.marked.size) this.marked.clear();
+      else if (this.filter) { this.filter = undefined; this.selected = 0; }
+    }
     this.draw();
   }
 

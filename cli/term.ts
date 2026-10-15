@@ -68,6 +68,8 @@ export function bar(fraction: number, width: number, color: RGB): string {
 export function box(title: string, lines: string[], width: number, right = ''): string[] {
   const inner = width - 4;
   title = title ? badge(title) : title;
+  // A right label that doesn't fit would break the border; trim it.
+  if (right && vis(right) > inner - (title ? vis(title) + 4 : 2)) right = cut(right, Math.max(1, inner - (title ? vis(title) + 4 : 2)));
   const used = 1 + (title ? vis(title) + 2 : 0) + (right ? vis(right) + 2 : 0);
   const fill = faint('─'.repeat(Math.max(0, inner + 1 - used)));
   const top = `${faint('╭─')}${title ? ` ${bold(title)} ` : ''}${fill}${right ? ` ${right} ` : ''}${faint('─╮')}`;

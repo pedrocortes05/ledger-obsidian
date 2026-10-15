@@ -419,3 +419,49 @@ export class TxForm implements Overlay {
     return;
   }
 }
+
+// ------------------------------------------------------------------ account picker
+
+/** Pick an account (with completion), e.g. to filter the register or move postings. Enter on empty input clears. */
+export class AccountPrompt implements Overlay {
+  value: string;
+  private pick = 0;
+
+  /** allowNew: a full account typed with ":" is used as typed, even if it doesn't exist yet. */
+  constructor(private title: string, private hint: string, private pool: string[], initial = '', private allowNew = false) {
+    this.value = initial;
+  }
+
+  private matches(): string[] {
+    return rankMatches(this.pool, this.value, 8);
+  }
+
+  render(width: number): string[] {
+    const s = this.matches();
+    const lines = [dim(this.hint), '', `${fg(C.accent, '▸')} ${this.value}${fg(C.accent, '▏')}`];
+    s.forEach((x, k) => lines.push(k === this.pick % Math.max(1, s.length) ? fg(C.accent, `  ↳ ${x}`) : faint(`    ${x}`)));
+    if (!s.length && this.value) lines.push(faint('    no matching account'));
+    lines.push('', faint(this.allowNew ? 'type to search · ↑↓ choose · ↵ select (a full new account with ":" is used as typed) · esc cancel' : 'type to search · tab/↑↓ choose · ↵ select · esc cancel'));
+    return box(this.title, lines, Math.min(width, 80));
+  }
+
+  key(k: string): KeyResult {
+    const s = this.matches();
+    if (k === ESC) return 'close';
+    if (ENTER.includes(k)) {
+      // Enter takes the highlighted match unless the text is already an exact account.
+      const typed = this.value.trim();
+      const exact = this.pool.find((a) => a.toLowerCase() === typed.toLowerCase());
+      if (exact) this.value = exact;
+      else if (typed && s.length && !(this.allowNew && typed.includes(':') && this.pick === 0)) this.value = s[this.pick % s.length];
+      this.value = this.value.trim();
+      return 'submit';
+    }
+    if (k === TAB || k === DOWN) { this.pick = (this.pick + 1) % Math.max(1, s.length); return; }
+    if (k === SHIFT_TAB || k === UP) { this.pick = (this.pick - 1 + Math.max(1, s.length)) % Math.max(1, s.length); return; }
+    if (BACKSPACE.includes(k)) { this.value = this.value.slice(0, -1); this.pick = 0; return; }
+    if (k === '\x15') { this.value = ''; this.pick = 0; return; }
+    if (!k.startsWith(ESC) && [...k].every((ch) => ch >= ' ')) { this.value += k; this.pick = 0; }
+    return;
+  }
+}
