@@ -47,14 +47,24 @@ export function budgetOn(blocks: BudgetBlock[], date: string): Record<string, nu
  * calendar month the range touches, summed. Months before any budget add nothing.
  */
 export function budgetFor(blocks: BudgetBlock[], account: string, from: string, to: string): number {
-  const earliest = blocks.reduce((m, b) => (b.from < m ? b.from : m), '9999-12-31');
-  let [y, mo] = (from > earliest ? from : earliest).split('-').map(Number);
-  let total = 0;
+  return budgetsIn(blocks, from, to)[account] ?? 0;
+}
+
+/** Every account's budget over [from, to), as budgetFor. */
+export function budgetsIn(blocks: BudgetBlock[], from: string, to: string): Record<string, number> {
+  let [y, mo] = budgetStart(blocks, from).split('-').map(Number);
+  const total: Record<string, number> = {};
   for (;;) {
     const start = `${y}-${String(mo).padStart(2, '0')}-01`;
     if (start >= to) break;
-    total += budgetOn(blocks, start)[account] ?? 0;
+    for (const [a, v] of Object.entries(budgetOn(blocks, start))) total[a] = (total[a] ?? 0) + v;
     if (++mo > 12) { mo = 1; y++; }
   }
   return total;
+}
+
+/** The later of `from` and the first budget's start: where budgeting over a range begins. */
+export function budgetStart(blocks: BudgetBlock[], from: string): string {
+  const earliest = blocks.reduce((m, b) => (b.from < m ? b.from : m), '9999-12-31');
+  return from > earliest ? from : earliest;
 }

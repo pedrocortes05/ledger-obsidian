@@ -468,12 +468,12 @@ export class AccountPrompt implements Overlay {
 
 // ------------------------------------------------------------------ budget picker
 
-/** Pick one of this month's budgets to show its transactions. */
+/** Pick one of the period's budgets to show its transactions. */
 export class BudgetPicker implements Overlay {
   account = '';
   private at = 0;
 
-  constructor(private budgets: BudgetLine[], current?: string) {
+  constructor(private budgets: BudgetLine[], private label: string, current?: string) {
     this.at = Math.max(0, budgets.findIndex((b) => b.account === current));
   }
 
@@ -489,9 +489,9 @@ export class BudgetPicker implements Overlay {
       const name = i === this.at ? bold(short(b.account)) : short(b.account);
       return `${i === this.at ? fg(C.accent, '▸') : ' '} ${pad(name, nameW)}${bar} ${compact(b.spent)} ${faint(`/ ${compact(b.budget)}`)}`;
     });
-    if (!this.budgets.length) lines.push(dim('No budgets. Add a "~ Monthly from YYYY/MM/DD" block with Expenses lines to the ledger.'));
+    if (!this.budgets.length) lines.push(dim(`No budgets in ${this.label}. Add a "~ Monthly from YYYY/MM/DD" block with Expenses lines to the ledger.`));
     lines.push('', faint('↑↓ choose · ↵ show its transactions · esc cancel'));
-    return box('BUDGETS', lines, w);
+    return box('BUDGETS', lines, w, faint(this.label));
   }
 
   key(k: string): KeyResult {

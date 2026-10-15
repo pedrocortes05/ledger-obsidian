@@ -98,24 +98,23 @@ export function flowBox(c: Ctx, w: number): string[] {
 
 export function budgetsBox(c: Ctx, w: number): string[] {
   const m = c.m;
-  if (!m.budgets.length) return [];
+  const budgets = m.periodBudgets;
+  if (!budgets.length) return box('BUDGETS', [dim(`No budgets in ${m.period.label.toLowerCase()}.`)], w, dim(m.period.label.toLowerCase()));
   const inner = w - 4;
-  const [y, mo] = m.today.split('-').map(Number);
-  const elapsed = Number(m.today.slice(8)) / new Date(Date.UTC(y, mo, 0)).getUTCDate();
-  const nameW = Math.min(14, Math.max(...m.budgets.map((b) => short(b.account).length)) + 1);
+  const nameW = Math.min(14, Math.max(...budgets.map((b) => short(b.account).length)) + 1);
   const valW = 18;
   const bw = Math.max(6, Math.min(40, inner - nameW - valW - 1));
-  const lines = m.budgets.map((b) => {
+  const lines = budgets.map((b) => {
     const frac = b.budget ? b.spent / b.budget : 0;
     const color = frac > 1 ? C.bad : b.pace > 1.2 ? C.spent : C.income;
-    // The bar with a tick where today is in the month.
-    const tick = Math.min(bw - 1, Math.round(elapsed * bw));
+    // The bar with a tick for how far through the period we are, when it ends today.
+    const tick = b.elapsed === undefined ? -1 : Math.min(bw - 1, Math.round(b.elapsed * bw));
     const full = Math.round(Math.min(1, frac) * bw);
     let s = '';
     for (let i = 0; i < bw; i++) s += i === tick ? fg(C.text, '┃') : i < full ? fg(color, '━') : faint('━');
     return `${pad(short(b.account), nameW)}${s} ${padStart(`${compact(b.spent)} ${faint(`/ ${compact(b.budget)}`)}`, valW)}`;
   });
-  return box('BUDGETS', lines, w, dim('this month'));
+  return box('BUDGETS', lines, w, dim(m.period.label.toLowerCase()));
 }
 
 export function categoriesBox(c: Ctx, w: number, n: number): string[] {

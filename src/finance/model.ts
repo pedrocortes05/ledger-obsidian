@@ -11,7 +11,7 @@
 
 import { EnhancedTransaction, getPostings } from '../parser';
 import { hasTag } from '../transaction-utils';
-import { budgetOn, BudgetBlock } from './budgets';
+import { budgetOn, BudgetBlock, budgetsIn, budgetStart } from './budgets';
 import { FlowPosting, HistoryPoint, Valued } from './valuation';
 
 export interface FinanceConfig {
@@ -68,7 +68,9 @@ export interface BudgetLine {
   account: string;
   budget: number;
   spent: number;
-  pace: number; // spent ÷ (budget × elapsed fraction of the month)
+  pace: number; // spent ÷ (budget × elapsed fraction of the month, or period)
+  /** How far through its budgeted months the period is, when the period ends today; else unset. */
+  elapsed?: number;
 }
 
 export interface MonthFlow {
@@ -117,7 +119,10 @@ export interface FinanceModel {
   saved: number;
   savingsRate?: number;
   categories: Category[];
+  /** This month's budgets, whatever the period (alerts use these). */
   budgets: BudgetLine[];
+  /** The budgets over the selected period: the budget in force each month, summed. */
+  periodBudgets: BudgetLine[];
   cashflow: MonthFlow[];
   history: HistoryPoint[];
   holdings: Holding[];
@@ -232,6 +237,19 @@ export function buildModel(
     return { account, budget, spent, pace: budget > 0 && elapsed > 0 ? spent / (budget * elapsed) : 0 };
   }).sort((a, b) => b.spent / (b.budget || 1) - a.spent / (a.budget || 1));
 
+  // The same over the selected period. Pace only when the period ends today: the share of
+  // its budgeted months (from the first budget, to the end of this month) that has passed.
+  const endsToday = period.to > today;
+  const begin = budgetStart(budgets, period.from);
+  const days = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 86400000;
+  const monthEnd = first(y, m);
+  const periodElapsed = endsToday && begin <= today ? (days(begin, today) + 1) / days(begin, monthEnd) : undefined;
+  const periodBudgets: BudgetLine[] = Object.entries(budgetsIn(budgets, period.from, period.to)).map(([account, budget]) => {
+    const spent = sumIn(pRows, [account]);
+    const pace = periodElapsed && budget > 0 ? spent / (budget * periodElapsed) : 0;
+    return { account, budget, spent, pace, elapsed: periodElapsed };
+  }).sort((a, b) => b.spent / (b.budget || 1) - a.spent / (a.budget || 1));
+
   // Cash flow, last 12 full months plus this one.
   const cashflow: MonthFlow[] = [];
   for (let i = 12; i >= 0; i--) {
@@ -267,7 +285,7 @@ export function buildModel(
     burn, runway: burn > 0 ? liquid / burn : undefined,
     period, income, operatingIncome: income - investmentIncome, expenses,
     saved: income - expenses, savingsRate: income > 0 ? (income - expenses) / income : undefined,
-    categories, budgets: budgetLines, cashflow, history, holdings, loans, accounts,
+    categories, budgets: budgetLines, periodBudgets, cashflow, history, holdings, loans, accounts,
     recent, unreviewed, topExpenses, postings: posts, transactions,
   };
 }

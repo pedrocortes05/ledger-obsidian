@@ -83,4 +83,17 @@ describe('model', () => {
     expect(b.pace).toBeCloseTo(600 / (1800 * (10 / 31)));
     expect(periodOf('3m', '2026-10-10')).toMatchObject({ from: '2026-07-01', to: '2026-10-01' });
   });
+
+  test('budgets over the period: summed per month, pace only when the period ends today', () => {
+    const last = buildModel(valued, [], budgets, DEFAULT_CONFIG, '2026-10-10', 'last-month').periodBudgets[0];
+    expect(last).toMatchObject({ account: 'Expenses:Food:Restaurants', budget: 1800, pace: 0 });
+    expect(last.elapsed).toBeUndefined();
+    const ytd = buildModel(valued, [], budgets, DEFAULT_CONFIG, '2026-10-10', 'ytd').periodBudgets[0];
+    expect(ytd.budget).toBe(1800 * 10);
+    // 1 Jan to 10 Oct, of 1 Jan to the end of October.
+    expect(ytd.elapsed).toBeCloseTo(283 / 304);
+    const month = buildModel(valued, [], budgets, DEFAULT_CONFIG, '2026-10-10', 'month');
+    expect(month.periodBudgets[0].elapsed).toBeCloseTo(10 / 31);
+    expect(month.periodBudgets[0].pace).toBeCloseTo(month.budgets[0].pace);
+  });
 });

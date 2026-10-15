@@ -114,22 +114,20 @@ function flowCard(root: HTMLElement, m: FinanceModel) {
 }
 
 function budgetsCard(root: HTMLElement, m: FinanceModel) {
-  if (!m.budgets.length) return;
-  const s = section(root, 'Budgets this month');
+  if (!m.periodBudgets.length) return;
+  const s = section(root, `Budgets · ${m.period.label.toLowerCase()}`);
   const card = el(s, 'div', 'lg-card');
-  const [y, mo] = m.today.split('-').map(Number);
-  const elapsed = Number(m.today.slice(8)) / new Date(Date.UTC(y, mo, 0)).getUTCDate();
-  for (const b of m.budgets) {
+  for (const b of m.periodBudgets) {
     const frac = b.budget ? b.spent / b.budget : 0;
     const cls = frac > 1 ? 'is-over' : b.pace > 1.2 ? 'is-pace' : 'is-ok';
     const row = el(card, 'div', `lg-budget ${cls}`);
     el(row, 'span', 'lg-budget-name', short(b.account));
     const track = el(row, 'span', 'lg-track');
     el(track, 'span', 'lg-fill').style.width = `${Math.min(100, frac * 100)}%`;
-    el(track, 'span', 'lg-pace-mark').style.left = `${Math.min(100, elapsed * 100)}%`;
+    if (b.elapsed !== undefined) el(track, 'span', 'lg-pace-mark').style.left = `${Math.min(100, b.elapsed * 100)}%`;
     el(row, 'span', 'lg-budget-value', `${money(b.spent)} / ${money(b.budget)}`);
   }
-  el(card, 'div', 'lg-muted lg-small', 'The tick marks how far through the month you are.');
+  if (m.periodBudgets[0].elapsed !== undefined) el(card, 'div', 'lg-muted lg-small', 'The tick marks how far through the period you are.');
 }
 
 function categoriesCard(root: HTMLElement, m: FinanceModel) {

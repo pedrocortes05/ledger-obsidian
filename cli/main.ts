@@ -193,8 +193,7 @@ class App {
     const reg = this.filter ? register(this.data.cache.transactions, this.filter, m.period, DEFAULT_CONFIG.reviewTag) : undefined;
     const rows = reg ? reg.rows : this.rows(m);
     this.selected = Math.max(0, Math.min(this.selected, rows.length - 1));
-    const line = this.budget && this.budget === this.filter ? m.budgets.find((b) => b.account === this.budget) : undefined;
-    const budget = line ? { account: line.account, limit: budgetFor(this.data.budgets, line.account, m.period.from, m.period.to) } : undefined;
+    const budget = this.budget && this.budget === this.filter ? { account: this.budget, limit: budgetFor(this.data.budgets, this.budget, m.period.from, m.period.to) } : undefined;
     return { m, alerts, rows, selected: this.selected, register: reg, marked: this.marked, budget };
   }
 
@@ -338,7 +337,7 @@ class App {
   private pickBudget(): void {
     const m = this.ctx()?.m;
     if (!m) return;
-    const p = new BudgetPicker(m.budgets, this.budget);
+    const p = new BudgetPicker(m.periodBudgets, m.period.label.toLowerCase(), this.budget);
     this.overlay = {
       o: p,
       onSubmit: () => {
