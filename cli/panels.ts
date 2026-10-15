@@ -279,7 +279,17 @@ export function registerBox(c: Ctx, w: number, n: number, focus: boolean): strin
     const last = budget
       ? (isOver(i) ? fg(C.bad, amt(spentTo[i], r.commodity)) : faint(amt(spentTo[i], r.commodity)))
       : faint(amt(r.balance, r.commodity));
-    const right = `${padStart(r.amount < 0 ? fg(C.bad, amt(r.amount, r.commodity)) : fg(C.income, amt(r.amount, r.commodity)), amtW)} ${padStart(last, balW)}`;
+    if (reg.tag) {
+      // received · spent · running net; a row with neither shows its tagged amount greyed.
+      const cell = (v: number | undefined, color: RGB) => (v ? fg(color, amt(v, r.commodity)) : '');
+      const right = r.other
+        ? `${padStart(faint(amt(r.amount, r.commodity)), amtW)} ${padStart('', amtW)} ${padStart('', balW)}`
+        : `${padStart(cell(r.received, C.income), amtW)} ${padStart(cell(r.spent, C.spent), amtW)} ${padStart(faint(amt(r.balance, r.commodity)), balW)}`;
+      const rw = 2 * amtW + balW + 2;
+      return `${pad(cut(left, inner - rw - 1), inner - rw)}${right}`;
+    }
+    const shown = r.amount < 0 ? fg(C.bad, amt(r.amount, r.commodity)) : fg(C.income, amt(r.amount, r.commodity));
+    const right = `${padStart(shown, amtW)} ${padStart(last, balW)}`;
     return `${pad(cut(left, inner - amtW - balW - 2), inner - amtW - balW - 1)}${right}`;
   });
   if (!rows.length) lines.push(dim(`No postings to ${reg.account} in ${c.m.period.label.toLowerCase()}.`));
@@ -291,8 +301,15 @@ export function registerBox(c: Ctx, w: number, n: number, focus: boolean): strin
     const left = budget.limit - reg.total;
     const state = left >= 0 ? `${money(left, true)} ${faint('left')}` : fg(C.bad, `${money(-left, true)} over`);
     summary = `${bold(`Budget · ${short(reg.account)}`)}  ${money(reg.total, true)} ${faint(`of ${money(budget.limit)} in ${c.m.period.label.toLowerCase()} ·`)} ${state}  ${faint(`· ${rows.length} transactions · right: spent so far`)}`;
+  } else if (reg.tag) {
+    // Per commodity, so a trip in USD stays apart from pesos; received only when there was any.
+    const cur = (v: number, k: string) => (k === '$' ? money(v, true) : `${v.toFixed(2)} ${k}`);
+    const parts = Object.entries(reg.totals ?? {}).map(([k, v]) => (Math.abs(v.received) > 0.005
+      ? `${faint('received')} ${fg(C.income, cur(v.received, k))} ${faint('· spent')} ${fg(C.spent, cur(v.spent, k))} ${faint('· net')} ${cur(v.received - v.spent, k)}`
+      : `${faint('spent')} ${fg(C.spent, cur(v.spent, k))}`));
+    summary = `${bold(reg.tag)}  ${parts.join(faint('  +  ')) || faint('nothing received or spent')}  ${faint(`· ${rows.length} in ${c.m.period.label.toLowerCase()}`)}`;
   } else {
     summary = `${bold(reg.account)}  ${faint(`${rows.length} in ${c.m.period.label.toLowerCase()} · total`)} ${money(reg.total, true)}  ${faint('· balance')} ${money(reg.balance)}`;
   }
-  return box('TRANSACTIONS', [cut(summary, inner), faint('─'.repeat(inner)), ...lines], w, marks.trim() || faint(budget ? 'budget' : 'register'));
+  return box('TRANSACTIONS', [cut(summary, inner), faint('─'.repeat(inner)), ...lines], w, marks.trim() || faint(budget ? 'budget' : reg.tag ? 'tag' : 'register'));
 }

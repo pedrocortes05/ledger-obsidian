@@ -7,10 +7,10 @@
  * ledger file changes. `--once` prints a single snapshot.
  *
  *   finance [--once] [--period month|last-month|3m|ytd|12m|all] [--preset all|overview|spending|wealth|review]
- *           [--account ACCOUNT] [--vault PATH]
+ *           [--account ACCOUNT|%TAG[=VALUE]] [--vault PATH]
  *
  * Keys: ↑↓/jk select · ↵ details · a add · e edit · E edit in $EDITOR
- *       v mark reviewed · ←→ period · f account register (space mark, * all,
+ *       v mark reviewed · ←→ period · f account register, or a tag (%trip=Boston) (space mark, * all,
  *       M move marked postings to another account, esc back) · b budget register
  *       (a budget's transactions in the period, spent so far against its limit)
  *       1-0 toggle cards · p preset · m cards menu · r refresh · q quit
@@ -28,7 +28,7 @@ import { removeTag } from '../src/transaction-utils';
 import { CardId, Visibility } from './cards';
 import { load, Loaded, today } from './load';
 import { AccountPrompt, BudgetEditor, BudgetPicker, CardsMenu, Confirm, Overlay, TxDetail, TxForm } from './overlays';
-import { register, RegisterRow, txKey, under, withParents } from '../src/finance/register';
+import { register, RegisterRow, tagRegister, txKey, under, withParents } from '../src/finance/register';
 import { budgetBlockText, budgetFor, budgetOn, saveBudgets } from '../src/finance/budgets';
 import { buildTransactionText, FormContext, initialValues, splitVirtual } from '../src/form-logic';
 import { dealiasAccount } from '../src/account-utils';
@@ -47,7 +47,7 @@ const opt = (name: string) => {
 const KEYS = '↑↓ select · ↵ details · a add · e edit · v reviewed · ←→ period · f account · b budget · 1-0 cards · p preset · m menu · r refresh · q quit';
 const REGISTER_KEYS = '↑↓ select · space mark · * mark all · M move to account · ↵ details · e edit · v reviewed · ←→ period · f account · b budget · esc back · q quit';
 if (flag('help') || flag('h')) {
-  console.log(['usage: finance [--once] [--period month|last-month|3m|ytd|12m|all] [--preset all|overview|spending|wealth|review] [--account ACCOUNT] [--vault PATH]', `keys:  ${KEYS}`].join('\n'));
+  console.log(['usage: finance [--once] [--period month|last-month|3m|ytd|12m|all] [--preset all|overview|spending|wealth|review] [--account ACCOUNT|%TAG[=VALUE]] [--vault PATH]', `keys:  ${KEYS}`].join('\n'));
   process.exit(0);
 }
 const VAULT = opt('vault') ?? process.env.FINANCE_VAULT ?? join(homedir(), 'Documents/Vault');
@@ -190,7 +190,9 @@ class App {
     if (!m || !this.data) return undefined;
     const alerts = financeAlerts(m, this.data.alerts, this.data.cache.parsingErrors.length);
     if (this.data.note) alerts.unshift({ level: 'info', source: 'valuation', text: this.data.note });
-    const reg = this.filter ? register(this.data.cache.transactions, this.filter, m.period, DEFAULT_CONFIG.reviewTag) : undefined;
+    const reg = !this.filter ? undefined
+      : this.filter.startsWith('%') ? tagRegister(this.data.cache.transactions, this.filter, m.period, DEFAULT_CONFIG.reviewTag)
+      : register(this.data.cache.transactions, this.filter, m.period, DEFAULT_CONFIG.reviewTag);
     const rows = reg ? reg.rows : this.rows(m);
     this.selected = Math.max(0, Math.min(this.selected, rows.length - 1));
     const budget = this.budget && this.budget === this.filter ? { account: this.budget, limit: budgetFor(this.data.budgets, this.budget, m.period.from, m.period.to) } : undefined;
@@ -318,9 +320,15 @@ class App {
     return [...new Set([...used, ...withParents(c.accounts).sort()])];
   }
 
+  /** Tags as ledger queries, %key and %key=value, most used keys first. */
+  private tagPool(): string[] {
+    const c = this.data!.cache;
+    return c.metadataKeys.flatMap((k) => [`%${k}`, ...(c.metadataValues.get(k) ?? []).filter((v) => v.trim()).map((v) => `%${k}=${v}`)]);
+  }
+
   private pickFilter(): void {
     if (!this.data) return;
-    const p = new AccountPrompt('ACCOUNT', 'Show the register of one account (and its sub-accounts). Empty shows all transactions.', this.accountPool(), this.filter ?? '');
+    const p = new AccountPrompt('ACCOUNT OR TAG', 'Show the register of one account (and its sub-accounts), or the transactions with a tag: %trip or %trip=Boston. Empty shows all transactions.', [...this.accountPool(), ...this.tagPool()], this.filter ?? '');
     this.overlay = {
       o: p,
       onSubmit: () => {
@@ -407,6 +415,7 @@ class App {
   private pickMove(): void {
     const from = this.filter;
     if (!from || !this.data) return this.say('press f to pick an account first');
+    if (from.startsWith('%')) return this.say('M moves postings of an account; pick an account with f');
     const rows = this.targets();
     if (!rows.length) return;
     const p = new AccountPrompt('MOVE TO', `Move the ${from} posting of ${rows.length} transaction${rows.length > 1 ? 's' : ''} to another account. Sub-accounts move along (${from}:X → <new>:X).`, this.accountPool(), '', true);

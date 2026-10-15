@@ -120,7 +120,7 @@ finance [--once] [--period ytd] [--preset all|overview|spending|wealth|review] [
 | `a` | Add a transaction (autofills from the payee) |
 | `e` | Edit the selected transaction: postings, splits, budget lines, tags and metadata |
 | `E` | Edit it as text in `$VISUAL` / `$EDITOR` |
-| `f` | Show one account's register: what hit it, a running balance and the period total |
+| `f` | Show one account's register: what hit it, a running balance and the period total. Or a tag, written like ledger: `%trip` or `%trip=Boston` shows the tagged transactions and what was received (the transactions' Income postings), spent (the tagged Expenses postings) and the net, per currency; a tagged transfer shows greyed and isn't counted |
 | `b` | Show one budget's transactions in the period, spent so far against its limit (the budget in force each month, summed), marking where it went over |
 | `e` (in the `b` picker) | Edit or add budgets from a date: change amounts, add an Expenses account, remove one. The same start date replaces that set; a new date adds a set, and earlier months keep theirs |
 | Space / `*` | In a register, mark a row / all rows; the title shows the marked total |

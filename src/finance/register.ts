@@ -8,11 +8,17 @@
  * (ledger stores those as negatives), as it is for Assets and Expenses.
  */
 
-import { EnhancedTransaction, getPostings } from '../parser';
+import { Metadata } from '../metadata';
+import { EnhancedTransaction, getPostings, postingMetadata } from '../parser';
 import { hasTag } from '../transaction-utils';
 import { TxRow } from './model';
 
 export interface RegisterRow extends TxRow {
+  /** In a tag register: money received (the Income postings) and spent (the tagged Expenses postings). */
+  received?: number;
+  spent?: number;
+  /** In a tag register: neither, e.g. a transfer; the tagged amount is shown but not counted. */
+  other?: boolean;
   /** Amount that hit the account, in its natural direction. */
   amount: number;
   /** Running balance after this transaction, natural direction. */
@@ -30,6 +36,9 @@ export interface Register {
   total: number;
   /** Balance at the end of the period. */
   balance: number;
+  /** Set for a tag register (%key=value): the period's received and spent, per commodity. */
+  tag?: string;
+  totals?: Record<string, { received: number; spent: number }>;
 }
 
 export const under = (account: string, parent: string): boolean => account === parent || account.startsWith(`${parent}:`);
@@ -99,3 +108,86 @@ export function register(
 
 /** Identifies a transaction across reloads of an unchanged file (for marks). */
 export const txKey = (tx: EnhancedTransaction): string => `${tx.block.firstLine}:${tx.block.block}`;
+
+/** A tag query as ledger spells it: `%trip` (has the tag) or `%trip=Boston`. */
+export interface TagQuery { key: string; value?: string }
+
+export function parseTagQuery(q: string): TagQuery | undefined {
+  const m = /^%\s*([^=\s]+)\s*(?:=\s*(.+))?$/.exec(q.trim());
+  return m ? { key: m[1], value: m[2]?.trim() } : undefined;
+}
+
+/** Tag names and values compare case-insensitively. */
+const tagMatches = (md: Metadata, q: TagQuery): boolean =>
+  Object.entries(md).some(([k, v]) => k.toLowerCase() === q.key.toLowerCase() && (q.value === undefined || v.trim().toLowerCase() === q.value.toLowerCase()));
+
+/**
+ * The transactions carrying a tag in the period, with both sides: what was
+ * received (the transaction's Income postings) and what was spent (its tagged
+ * Expenses postings — a tag on the transaction tags all its postings, a tag on
+ * one posting only that one, like ledger). A project paid in kind (the client
+ * buys you something) is both. Tagged rows with neither, like a transfer, are
+ * shown but not counted. Totals are per commodity, so a trip in USD doesn't mix
+ * with pesos. The running balance is the net (received − spent). Newest first.
+ */
+export function tagRegister(
+  transactions: EnhancedTransaction[],
+  query: string,
+  period: { from: string; to: string },
+  reviewTag: string,
+): Register | undefined {
+  const q = parseTagQuery(query);
+  if (!q) return undefined;
+  // Dollars when there are any, else the first commodity.
+  const pick = (posts: ReturnType<typeof getPostings>) => {
+    const amounts = posts.flatMap((p) => p.amounts);
+    const usd = amounts.filter((a) => a.commodity === '$');
+    const use = usd.length ? usd : amounts.filter((a) => a.commodity === (amounts[0]?.commodity ?? '$'));
+    return { sum: use.reduce((s, a) => s + a.quantity, 0), commodity: use[0]?.commodity };
+  };
+  const totals: Record<string, { received: number; spent: number }> = {};
+  const net: Record<string, number> = {};
+  const rows: RegisterRow[] = [];
+  const matched = transactions.map((tx, i) => ({ tx, i }))
+    .filter(({ tx }) => tx.value.dateISO >= period.from && tx.value.dateISO < period.to)
+    .sort((a, b) => a.tx.value.dateISO.localeCompare(b.tx.value.dateISO) || a.i - b.i);
+  for (const { tx } of matched) {
+    const posts = getPostings(tx);
+    const tagged = posts.filter((p) => tagMatches(postingMetadata(tx, p), q));
+    if (!tagged.length) continue;
+    const spendPosts = tagged.filter((p) => under(p.dealiasedAccount, 'Expenses'));
+    const incomePosts = posts.filter((p) => under(p.dealiasedAccount, 'Income'));
+    const s = pick(spendPosts);
+    const r = pick(incomePosts);
+    const received = -r.sum;
+    const spent = s.sum;
+    const other = !spendPosts.length && !incomePosts.length;
+    const o = other ? pick(tagged) : undefined;
+    const commodity = s.commodity ?? r.commodity ?? o?.commodity ?? '$';
+    if (!other) {
+      const t2 = (totals[commodity] ??= { received: 0, spent: 0 });
+      t2.received += received;
+      t2.spent += spent;
+      net[commodity] = (net[commodity] ?? 0) + received - spent;
+    }
+    const shown = spendPosts.length ? spendPosts : incomePosts.length ? posts.filter((p) => !under(p.dealiasedAccount, 'Income')) : tagged;
+    rows.push({
+      date: tx.value.dateISO,
+      payee: tx.value.payee,
+      amount: other ? o!.sum : received - spent,
+      received: other ? undefined : received,
+      spent: other ? undefined : spent,
+      other,
+      account: shown.length > 1 ? `${shown[0].dealiasedAccount} +${shown.length - 1}` : shown[0]?.dealiasedAccount ?? '',
+      status: tx.value.status ?? '',
+      unreviewed: hasTag(tx, reviewTag),
+      tx,
+      balance: net[commodity] ?? 0,
+      commodity,
+    });
+  }
+  rows.reverse();
+  const label = `%${q.key}${q.value !== undefined ? `=${q.value}` : ''}`;
+  const usd = totals['$'];
+  return { account: label, sign: 1, rows, total: usd ? usd.received - usd.spent : 0, balance: usd ? usd.received - usd.spent : 0, tag: label, totals };
+}
