@@ -27,9 +27,9 @@ import { deleteBlock, insertTransaction, replaceBlock } from '../src/file-edits'
 import { removeTag } from '../src/transaction-utils';
 import { CardId, Visibility } from './cards';
 import { load, Loaded, today } from './load';
-import { AccountPrompt, BudgetPicker, CardsMenu, Confirm, Overlay, TxDetail, TxForm } from './overlays';
+import { AccountPrompt, BudgetEditor, BudgetPicker, CardsMenu, Confirm, Overlay, TxDetail, TxForm } from './overlays';
 import { register, RegisterRow, txKey, under, withParents } from '../src/finance/register';
-import { budgetFor } from '../src/finance/budgets';
+import { budgetBlockText, budgetFor, budgetOn, saveBudgets } from '../src/finance/budgets';
 import { buildTransactionText, FormContext, initialValues, splitVirtual } from '../src/form-logic';
 import { dealiasAccount } from '../src/account-utils';
 import type { Operation } from '../src/modals';
@@ -341,10 +341,38 @@ class App {
     this.overlay = {
       o: p,
       onSubmit: () => {
+        if (p.action === 'edit') return this.editBudgets();
         this.filter = this.budget = p.account;
         this.marked.clear();
         this.selected = 0;
         if (!this.show.has('recent')) this.show.toggle('recent');
+      },
+    };
+  }
+
+  /** Edit the budgets in force today, saved from a date (default: the start of this month). */
+  private editBudgets(): void {
+    const d = this.data;
+    if (!d) return;
+    const day = today();
+    const pool = this.accountPool().filter((a) => a.startsWith('Expenses:'));
+    const e = new BudgetEditor(budgetOn(d.budgets, day), `${day.slice(0, 8)}01`, pool, d.budgets.map((b) => b.from));
+    this.overlay = {
+      o: e,
+      onSubmit: () => {
+        const r = e.result();
+        if (typeof r === 'string') return;
+        const replaced = d.budgets.some((b) => b.from === r.from);
+        const fresh = Object.keys(r.lines).filter((a) => !pool.includes(a));
+        this.overlay = {
+          o: new Confirm('SAVE BUDGETS', [
+            replaced ? `Replace the budgets that start ${bold(r.from.replace(/-/g, '/'))} with:` : `Add budgets from ${bold(r.from.replace(/-/g, '/'))} (earlier months keep theirs):`,
+            '',
+            ...budgetBlockText(r.from, r.lines).split('\n').map((l) => dim(l)),
+            ...fresh.map((a) => fg(C.spent, `${a} is a new account — check the spelling.`)),
+          ]),
+          onSubmit: () => this.edit((s) => saveBudgets(s, r.from, r.lines).text, replaced ? `budgets from ${r.from.replace(/-/g, '/')} replaced` : `budgets from ${r.from.replace(/-/g, '/')} added`),
+        };
       },
     };
   }

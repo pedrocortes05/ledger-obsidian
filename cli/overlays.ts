@@ -471,6 +471,8 @@ export class AccountPrompt implements Overlay {
 /** Pick one of the period's budgets to show its transactions. */
 export class BudgetPicker implements Overlay {
   account = '';
+  /** 'edit' when e was pressed: open the budget editor instead. */
+  action: 'show' | 'edit' = 'show';
   private at = 0;
 
   constructor(private budgets: BudgetLine[], private label: string, current?: string) {
@@ -490,7 +492,7 @@ export class BudgetPicker implements Overlay {
       return `${i === this.at ? fg(C.accent, '▸') : ' '} ${pad(name, nameW)}${bar} ${compact(b.spent)} ${faint(`/ ${compact(b.budget)}`)}`;
     });
     if (!this.budgets.length) lines.push(dim(`No budgets in ${this.label}. Add a "~ Monthly from YYYY/MM/DD" block with Expenses lines to the ledger.`));
-    lines.push('', faint('↑↓ choose · ↵ show its transactions · esc cancel'));
+    lines.push('', faint('↑↓ choose · ↵ show its transactions · e edit or add budgets · esc cancel'));
     return box('BUDGETS', lines, w, faint(this.label));
   }
 
@@ -500,6 +502,119 @@ export class BudgetPicker implements Overlay {
     if (k === UP || k === 'k' || k === SHIFT_TAB) this.at = (this.at - 1 + n) % n;
     else if (k === DOWN || k === 'j' || k === TAB) this.at = (this.at + 1) % n;
     else if (ENTER.includes(k) && this.budgets.length) { this.account = this.budgets[this.at].account; return 'submit'; }
+    else if (k === 'e') { this.action = 'edit'; return 'submit'; }
+    return;
+  }
+}
+
+// ------------------------------------------------------------------ budget editor
+
+/**
+ * Edit the monthly budgets from a date. Saving the same date as an existing
+ * block replaces it; a new date adds a block, so earlier months keep theirs.
+ */
+export class BudgetEditor implements Overlay {
+  from: string;
+  private rows: { account: string; amount: string }[];
+  /** 0 is the date, then one per budget, then "add a budget". */
+  private at = 1;
+  private adding?: { q: string; pick: number };
+  private error = '';
+
+  constructor(current: Record<string, number>, from: string, private pool: string[], private starts: string[]) {
+    this.from = from.replace(/-/g, '/');
+    this.rows = Object.entries(current).map(([account, v]) => ({ account, amount: String(v) }));
+  }
+
+  /** The budgets to save, once valid: the start date (ISO) and account → monthly $. */
+  result(): { from: string; lines: Record<string, number> } | string {
+    const m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(this.from.trim());
+    if (!m || Number(m[2]) < 1 || Number(m[2]) > 12 || Number(m[3]) < 1 || Number(m[3]) > 31) return 'the date must be YYYY/MM/DD';
+    const lines: Record<string, number> = {};
+    for (const r of this.rows) {
+      const v = Number(r.amount.replace(/,/g, ''));
+      if (r.amount.trim() && (!Number.isFinite(v) || v < 0)) return `${short(r.account)}: not an amount`;
+      if (v > 0) lines[r.account] = (lines[r.account] ?? 0) + v;
+    }
+    if (!Object.keys(lines).length) return 'add at least one budget';
+    return { from: `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`, lines };
+  }
+
+  private replaces(): boolean {
+    const r = this.result();
+    return typeof r !== 'string' && this.starts.includes(r.from);
+  }
+
+  render(width: number): string[] {
+    const w = Math.min(width, 76);
+    const cur = (i: number) => (i === this.at && !this.adding ? fg(C.accent, '▸') : ' ');
+    const caret = (i: number) => (i === this.at && !this.adding ? fg(C.accent, '▏') : '');
+    const nameW = Math.min(40, Math.max(14, ...this.rows.map((r) => r.account.length)) + 2);
+    const lines = [
+      `${cur(0)} ${dim('from')} ${this.from}${caret(0)}`,
+      faint(this.replaces() ? `    replaces the budgets that start ${this.from}` : `    a new set from ${this.from}; earlier months keep their budgets`),
+      '',
+      ...this.rows.map((r, k) => `${cur(k + 1)} ${pad(k + 1 === this.at ? bold(r.account) : r.account, nameW)}$${r.amount}${caret(k + 1)}${Number(r.amount) ? '' : faint('  (removed)')}`),
+      `${cur(this.rows.length + 1)} ${fg(C.accent, '+ add a budget')}`,
+    ];
+    if (this.adding) {
+      const s = rankMatches(this.pool, this.adding.q, 6);
+      lines.push('', `  ${fg(C.accent, '▸')} ${this.adding.q}${fg(C.accent, '▏')}`);
+      s.forEach((x, k) => lines.push(k === this.adding!.pick % Math.max(1, s.length) ? fg(C.accent, `    ↳ ${x}`) : faint(`      ${x}`)));
+    }
+    if (this.error) lines.push('', fg(C.bad, this.error));
+    lines.push('', faint(this.adding
+      ? 'type an account · ↑↓ choose · ↵ add · esc back'
+      : '↑↓ move · type date or amount · x remove · ctrl-n add · ↵ save · esc'));
+    lines.push(faint('A set replaces the earlier one from its date: list every budget.'));
+    return box('EDIT BUDGETS', lines, w);
+  }
+
+  key(k: string): KeyResult {
+    this.error = '';
+    if (this.adding) return this.keyAdding(k);
+    const last = this.rows.length + 1;
+    if (k === ESC) return 'close';
+    if (k === UP || k === SHIFT_TAB) { this.at = (this.at - 1 + last + 1) % (last + 1); return; }
+    if (k === DOWN || k === TAB) { this.at = (this.at + 1) % (last + 1); return; }
+    if (k === '\x0e' || (this.at === last && (ENTER.includes(k) || /^[\w:]$/.test(k)))) {
+      this.adding = { q: /^[\w:]$/.test(k) ? k : '', pick: 0 };
+      return;
+    }
+    if (ENTER.includes(k)) {
+      const r = this.result();
+      if (typeof r === 'string') { this.error = r; return; }
+      return 'submit';
+    }
+    const edit = (s: string, allowed: RegExp): string => (BACKSPACE.includes(k) ? s.slice(0, -1) : k === '\x15' ? '' : allowed.test(k) ? s + k : s);
+    if (this.at === 0) this.from = edit(this.from, /^[\d/-]$/).replace(/-/g, '/');
+    else if (k === 'x') this.rows[this.at - 1].amount = '0';
+    else this.rows[this.at - 1].amount = edit(this.rows[this.at - 1].amount, /^[\d.,]$/);
+    return;
+  }
+
+  private keyAdding(k: string): KeyResult {
+    const a = this.adding!;
+    const s = rankMatches(this.pool, a.q, 6);
+    if (k === ESC) { this.adding = undefined; return; }
+    if (k === TAB || k === DOWN) { a.pick = (a.pick + 1) % Math.max(1, s.length); return; }
+    if (k === SHIFT_TAB || k === UP) { a.pick = (a.pick - 1 + Math.max(1, s.length)) % Math.max(1, s.length); return; }
+    if (ENTER.includes(k)) {
+      const typed = a.q.trim();
+      const exact = this.pool.find((x) => x.toLowerCase() === typed.toLowerCase());
+      // As in AccountPrompt: the highlighted match, unless a full new account was typed and nothing chosen.
+      const account = exact ?? (s.length && !(typed.includes(':') && a.pick === 0) ? s[a.pick % s.length] : typed);
+      if (!account) return;
+      if (!account.startsWith('Expenses')) { this.error = 'budgets are for Expenses accounts'; return; }
+      const existing = this.rows.findIndex((r) => r.account === account);
+      if (existing >= 0) this.at = existing + 1;
+      else { this.rows.push({ account, amount: '' }); this.at = this.rows.length; }
+      this.adding = undefined;
+      return;
+    }
+    if (BACKSPACE.includes(k)) { a.q = a.q.slice(0, -1); a.pick = 0; return; }
+    if (k === '\x15') { a.q = ''; a.pick = 0; return; }
+    if (!k.startsWith(ESC) && [...k].every((ch) => ch >= ' ')) { a.q += k; a.pick = 0; }
     return;
   }
 }
