@@ -15,6 +15,8 @@ export interface Ctx {
   register?: Register;
   /** txKey()s of marked transactions. */
   marked: Set<string>;
+  /** Set when the register is a budget: its limit for the period. */
+  budget?: { account: string; limit: number };
 }
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -29,7 +31,7 @@ export const compact = (n: number): string => {
   return money(n);
 };
 const pct = (x: number) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(1)}%`;
-const short = (a: string) => a.split(':').slice(-1)[0];
+export const short = (a: string) => a.split(':').slice(-1)[0];
 const leaf2 = (a: string) => a.split(':').slice(-2).join(':');
 
 /** Left text and right text on one line of width w. */
@@ -250,9 +252,13 @@ export function recentBox(c: Ctx, w: number, n: number, focus: boolean): string[
   return box('TRANSACTIONS', lines, w, unrev ? fg(C.spent, `${unrev} to review`) : faint(`${rows.length}`));
 }
 
-/** The transactions card filtered to one account: amount that hit it and running balance, with marks. */
+/**
+ * The transactions card filtered to one account: amount that hit it and running balance, with marks.
+ * As a budget it shows spent-so-far in the period instead of the balance, and where it went over.
+ */
 export function registerBox(c: Ctx, w: number, n: number, focus: boolean): string[] {
   const reg = c.register!;
+  const budget = c.budget;
   const inner = w - 4;
   const rows = reg.rows;
   // The summary and its rule take two of the card's n lines.
@@ -261,18 +267,33 @@ export function registerBox(c: Ctx, w: number, n: number, focus: boolean): strin
   const amtW = 13;
   const balW = 13;
   const amt = (v: number, cur: string) => (cur === '$' ? money(v, true) : `${v.toFixed(2)} ${cur}`);
+  // Rows are newest first, so spent-so-far is summed from the bottom.
+  let acc = 0;
+  const spentTo = budget ? [...rows].reverse().map((r) => (acc += r.amount)).reverse() : [];
+  const isOver = (i: number) => !!budget && spentTo[i] > budget.limit + 0.005;
   const lines = rows.slice(start, start + n).map((r, k) => {
     const i = start + k;
     const sel = focus && i === c.selected;
     const mark = c.marked.has(txKey(r.tx)) ? fg(C.accent, '●') : r.unreviewed ? fg(C.spent, '·') : ' ';
-    const left = `${sel ? fg(C.accent, '▸') : ' '}${mark} ${faint(pad(dayMonth(r.date), 7))}${sel ? bold(r.payee) : r.payee} ${faint(r.account)}`;
-    const right = `${padStart(r.amount < 0 ? fg(C.bad, amt(r.amount, r.commodity)) : fg(C.income, amt(r.amount, r.commodity)), amtW)} ${padStart(faint(amt(r.balance, r.commodity)), balW)}`;
+    const crossed = isOver(i) && !isOver(i + 1) ? fg(C.bad, '▲ over budget ') : '';
+    const left = `${sel ? fg(C.accent, '▸') : ' '}${mark} ${faint(pad(dayMonth(r.date), 7))}${sel ? bold(r.payee) : r.payee} ${crossed}${faint(r.account)}`;
+    const last = budget
+      ? (isOver(i) ? fg(C.bad, amt(spentTo[i], r.commodity)) : faint(amt(spentTo[i], r.commodity)))
+      : faint(amt(r.balance, r.commodity));
+    const right = `${padStart(r.amount < 0 ? fg(C.bad, amt(r.amount, r.commodity)) : fg(C.income, amt(r.amount, r.commodity)), amtW)} ${padStart(last, balW)}`;
     return `${pad(cut(left, inner - amtW - balW - 2), inner - amtW - balW - 1)}${right}`;
   });
   if (!rows.length) lines.push(dim(`No postings to ${reg.account} in ${c.m.period.label.toLowerCase()}.`));
   const markedRows = rows.filter((r) => c.marked.has(txKey(r.tx)));
   const markedSum = markedRows.reduce((s, r) => s + r.amount, 0);
   const marks = markedRows.length ? `${fg(C.accent, `● ${markedRows.length} marked = ${money(markedSum, true)}`)}  ` : '';
-  const summary = `${bold(reg.account)}  ${faint(`${rows.length} in ${c.m.period.label.toLowerCase()} · total`)} ${money(reg.total, true)}  ${faint('· balance')} ${money(reg.balance)}`;
-  return box('TRANSACTIONS', [cut(summary, inner), faint('─'.repeat(inner)), ...lines], w, marks.trim() || faint('register'));
+  let summary: string;
+  if (budget) {
+    const left = budget.limit - reg.total;
+    const state = left >= 0 ? `${money(left, true)} ${faint('left')}` : fg(C.bad, `${money(-left, true)} over`);
+    summary = `${bold(`Budget · ${short(reg.account)}`)}  ${money(reg.total, true)} ${faint(`of ${money(budget.limit)} in ${c.m.period.label.toLowerCase()} ·`)} ${state}  ${faint(`· ${rows.length} transactions · right: spent so far`)}`;
+  } else {
+    summary = `${bold(reg.account)}  ${faint(`${rows.length} in ${c.m.period.label.toLowerCase()} · total`)} ${money(reg.total, true)}  ${faint('· balance')} ${money(reg.balance)}`;
+  }
+  return box('TRANSACTIONS', [cut(summary, inner), faint('─'.repeat(inner)), ...lines], w, marks.trim() || faint(budget ? 'budget' : 'register'));
 }

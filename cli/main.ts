@@ -11,7 +11,8 @@
  *
  * Keys: ↑↓/jk select · ↵ details · a add · e edit · E edit in $EDITOR
  *       v mark reviewed · ←→ period · f account register (space mark, * all,
- *       M move marked postings to another account, esc back)
+ *       M move marked postings to another account, esc back) · b budget register
+ *       (a budget's transactions in the period, spent so far against its limit)
  *       1-0 toggle cards · p preset · m cards menu · r refresh · q quit
  * Env:  FINANCE_VAULT, NO_COLOR.
  */
@@ -26,8 +27,9 @@ import { deleteBlock, insertTransaction, replaceBlock } from '../src/file-edits'
 import { removeTag } from '../src/transaction-utils';
 import { CardId, Visibility } from './cards';
 import { load, Loaded, today } from './load';
-import { AccountPrompt, CardsMenu, Confirm, Overlay, TxDetail, TxForm } from './overlays';
+import { AccountPrompt, BudgetPicker, CardsMenu, Confirm, Overlay, TxDetail, TxForm } from './overlays';
 import { register, RegisterRow, txKey, under, withParents } from '../src/finance/register';
+import { budgetFor } from '../src/finance/budgets';
 import { buildTransactionText, FormContext, initialValues, splitVirtual } from '../src/form-logic';
 import { dealiasAccount } from '../src/account-utils';
 import type { Operation } from '../src/modals';
@@ -42,8 +44,8 @@ const opt = (name: string) => {
   const i = argv.indexOf(`--${name}`);
   return i >= 0 ? argv[i + 1] : undefined;
 };
-const KEYS = '↑↓ select · ↵ details · a add · e edit · v reviewed · ←→ period · f account · 1-0 cards · p preset · m menu · r refresh · q quit';
-const REGISTER_KEYS = '↑↓ select · space mark · * mark all · M move to account · ↵ details · e edit · v reviewed · ←→ period · f account · esc back · q quit';
+const KEYS = '↑↓ select · ↵ details · a add · e edit · v reviewed · ←→ period · f account · b budget · 1-0 cards · p preset · m menu · r refresh · q quit';
+const REGISTER_KEYS = '↑↓ select · space mark · * mark all · M move to account · ↵ details · e edit · v reviewed · ←→ period · f account · b budget · esc back · q quit';
 if (flag('help') || flag('h')) {
   console.log(['usage: finance [--once] [--period month|last-month|3m|ytd|12m|all] [--preset all|overview|spending|wealth|review] [--account ACCOUNT] [--vault PATH]', `keys:  ${KEYS}`].join('\n'));
   process.exit(0);
@@ -153,6 +155,8 @@ class App {
   private filter = opt('account');
   /** txKey()s of marked register rows. */
   private marked = new Set<string>();
+  /** Set when the register was opened from a budget (b): `filter` is its account. */
+  private budget?: string;
 
   async load(): Promise<void> {
     if (this.loading) return this.loading;
@@ -189,7 +193,9 @@ class App {
     const reg = this.filter ? register(this.data.cache.transactions, this.filter, m.period, DEFAULT_CONFIG.reviewTag) : undefined;
     const rows = reg ? reg.rows : this.rows(m);
     this.selected = Math.max(0, Math.min(this.selected, rows.length - 1));
-    return { m, alerts, rows, selected: this.selected, register: reg, marked: this.marked };
+    const line = this.budget && this.budget === this.filter ? m.budgets.find((b) => b.account === this.budget) : undefined;
+    const budget = line ? { account: line.account, limit: budgetFor(this.data.budgets, line.account, m.period.from, m.period.to) } : undefined;
+    return { m, alerts, rows, selected: this.selected, register: reg, marked: this.marked, budget };
   }
 
   draw(): void {
@@ -320,9 +326,26 @@ class App {
       o: p,
       onSubmit: () => {
         this.filter = p.value || undefined;
+        this.budget = undefined;
         this.marked.clear();
         this.selected = 0;
         if (this.filter && !this.show.has('recent')) this.show.toggle('recent');
+      },
+    };
+  }
+
+  /** Pick a budget and show its account's register, with spent-so-far against the limit. */
+  private pickBudget(): void {
+    const m = this.ctx()?.m;
+    if (!m) return;
+    const p = new BudgetPicker(m.budgets, this.budget);
+    this.overlay = {
+      o: p,
+      onSubmit: () => {
+        this.filter = this.budget = p.account;
+        this.marked.clear();
+        this.selected = 0;
+        if (!this.show.has('recent')) this.show.toggle('recent');
       },
     };
   }
@@ -435,12 +458,13 @@ class App {
     else if (k === 'p') this.say(`preset: ${this.show.cycle()}`);
     else if (k === 'm') this.overlay = { o: new CardsMenu(this.show) };
     else if (k === 'f') this.pickFilter();
+    else if (k === 'b') this.pickBudget();
     else if (k === ' ') this.toggleMark(true);
     else if (k === '*') this.toggleAll();
     else if (k === 'M') this.pickMove();
     else if (k === '\x1b') {
       if (this.marked.size) this.marked.clear();
-      else if (this.filter) { this.filter = undefined; this.selected = 0; }
+      else if (this.filter) { this.filter = this.budget = undefined; this.selected = 0; }
     }
     this.draw();
   }

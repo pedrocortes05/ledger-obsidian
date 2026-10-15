@@ -10,12 +10,12 @@ import {
 } from '../src/form-logic';
 import type { Operation } from '../src/modals';
 import { Commentline, EnhancedTransaction } from '../src/parser';
-import { TxRow } from '../src/finance/model';
+import { BudgetLine, TxRow } from '../src/finance/model';
 import type { TransactionCache } from '../src/parser';
 import { ISettings } from '../src/settings';
 import { emptyTransaction, TxType } from '../src/transaction-utils';
 import { CARDS, PRESETS, Visibility } from './cards';
-import { money } from './panels';
+import { compact, money, short } from './panels';
 import { bold, box, C, cut, dim, faint, fg, inverse, pad, shortDate } from './term';
 
 export type KeyResult = 'close' | 'submit' | undefined;
@@ -462,6 +462,44 @@ export class AccountPrompt implements Overlay {
     if (BACKSPACE.includes(k)) { this.value = this.value.slice(0, -1); this.pick = 0; return; }
     if (k === '\x15') { this.value = ''; this.pick = 0; return; }
     if (!k.startsWith(ESC) && [...k].every((ch) => ch >= ' ')) { this.value += k; this.pick = 0; }
+    return;
+  }
+}
+
+// ------------------------------------------------------------------ budget picker
+
+/** Pick one of this month's budgets to show its transactions. */
+export class BudgetPicker implements Overlay {
+  account = '';
+  private at = 0;
+
+  constructor(private budgets: BudgetLine[], current?: string) {
+    this.at = Math.max(0, budgets.findIndex((b) => b.account === current));
+  }
+
+  render(width: number): string[] {
+    const w = Math.min(width, 72);
+    const nameW = Math.min(24, Math.max(...this.budgets.map((b) => short(b.account).length)) + 2);
+    const barW = Math.max(8, w - 4 - nameW - 22);
+    const lines = this.budgets.map((b, i) => {
+      const frac = b.budget ? b.spent / b.budget : 0;
+      const color = frac > 1 ? C.bad : b.pace > 1.2 ? C.spent : C.income;
+      const full = Math.round(Math.min(1, frac) * barW);
+      const bar = fg(color, '━'.repeat(full)) + faint('━'.repeat(barW - full));
+      const name = i === this.at ? bold(short(b.account)) : short(b.account);
+      return `${i === this.at ? fg(C.accent, '▸') : ' '} ${pad(name, nameW)}${bar} ${compact(b.spent)} ${faint(`/ ${compact(b.budget)}`)}`;
+    });
+    if (!this.budgets.length) lines.push(dim('No budgets. Add a "~ Monthly from YYYY/MM/DD" block with Expenses lines to the ledger.'));
+    lines.push('', faint('↑↓ choose · ↵ show its transactions · esc cancel'));
+    return box('BUDGETS', lines, w);
+  }
+
+  key(k: string): KeyResult {
+    const n = Math.max(1, this.budgets.length);
+    if (k === ESC || k === 'b' || k === 'q') return 'close';
+    if (k === UP || k === 'k' || k === SHIFT_TAB) this.at = (this.at - 1 + n) % n;
+    else if (k === DOWN || k === 'j' || k === TAB) this.at = (this.at + 1) % n;
+    else if (ENTER.includes(k) && this.budgets.length) { this.account = this.budgets[this.at].account; return 'submit'; }
     return;
   }
 }

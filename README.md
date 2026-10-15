@@ -121,6 +121,7 @@ finance [--once] [--period ytd] [--preset all|overview|spending|wealth|review] [
 | `e` | Edit the selected transaction: postings, splits, budget lines, tags and metadata |
 | `E` | Edit it as text in `$VISUAL` / `$EDITOR` |
 | `f` | Show one account's register: what hit it, a running balance and the period total |
+| `b` | Show one budget's transactions in the period, spent so far against its limit (the budget in force each month, summed), marking where it went over |
 | Space / `*` | In a register, mark a row / all rows; the title shows the marked total |
 | `M` | Move the marked postings (or the selected one) to another account, after a preview |
 | Esc | Clear marks, then the account filter |

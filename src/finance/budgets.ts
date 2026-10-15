@@ -41,3 +41,20 @@ export function budgetOn(blocks: BudgetBlock[], date: string): Record<string, nu
   const active = blocks.filter((b) => b.from <= date && (!b.to || date < b.to));
   return active.length ? active[active.length - 1].lines : {};
 }
+
+/**
+ * An account's budget over [from, to): the budget in force at the start of each
+ * calendar month the range touches, summed. Months before any budget add nothing.
+ */
+export function budgetFor(blocks: BudgetBlock[], account: string, from: string, to: string): number {
+  const earliest = blocks.reduce((m, b) => (b.from < m ? b.from : m), '9999-12-31');
+  let [y, mo] = (from > earliest ? from : earliest).split('-').map(Number);
+  let total = 0;
+  for (;;) {
+    const start = `${y}-${String(mo).padStart(2, '0')}-01`;
+    if (start >= to) break;
+    total += budgetOn(blocks, start)[account] ?? 0;
+    if (++mo > 12) { mo = 1; y++; }
+  }
+  return total;
+}
