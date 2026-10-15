@@ -6,12 +6,13 @@
  */
 
 import { execFile } from 'child_process';
-import { existsSync, readFileSync } from 'fs';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } from 'fs';
 import { join } from 'path';
 import moment from 'moment';
 import { parse as parseYaml } from 'yaml';
 import { AlertConfig, parseAlertConfig } from '../src/finance/alerts';
 import { BudgetBlock, parseBudgets } from '../src/finance/budgets';
+import { eventNote, EventNote } from '../src/finance/events';
 import { DEFAULT_CONFIG } from '../src/finance/model';
 import { baseArgs, parserValuation, Runner, valuate, Valued } from '../src/finance/valuation';
 import { parse, TransactionCache } from '../src/parser';
@@ -31,6 +32,9 @@ export interface Loaded {
   valued: Valued;
   budgets: BudgetBlock[];
   alerts: AlertConfig;
+  /** Event notes (tagged `event`) and every note's name, for event tags. */
+  events: EventNote[];
+  noteNames: Set<string>;
   note?: string;
   ms: number;
 }
@@ -76,5 +80,53 @@ export async function load(vault: string): Promise<Loaded> {
     valued = parserValuation(cache.transactions);
     note = `ledger-cli failed (${(e as Error).message.split('\n')[0]}); $ amounts only`;
   }
-  return { vault, settings, text, cache, valued, budgets: parseBudgets(text), alerts: readAlerts(vault, settings), note, ms: Date.now() - t0 };
+  const { events, noteNames } = readNotes(vault);
+  return { vault, settings, text, cache, valued, budgets: parseBudgets(text), alerts: readAlerts(vault, settings), events, noteNames, note, ms: Date.now() - t0 };
+}
+
+const unquote = (s: string) => s.replace(/^(["'])(.*)\1$/, '$2');
+
+/** The frontmatter of a note: flat keys, strings and string lists — enough for event notes. */
+export function frontmatter(text: string): Record<string, unknown> | undefined {
+  if (!text.startsWith('---')) return undefined;
+  const end = text.indexOf('\n---', 3);
+  if (end < 0) return undefined;
+  const out: Record<string, unknown> = {};
+  let list: string[] | undefined;
+  for (const line of text.slice(3, end).split(/\r?\n/)) {
+    const item = /^\s+-\s+(.*)$/.exec(line);
+    if (item && list) { list.push(unquote(item[1].trim())); continue; }
+    const kv = /^([\w-]+):\s*(.*)$/.exec(line);
+    list = undefined;
+    if (!kv) continue;
+    const v = kv[2].trim();
+    if (v === '') out[kv[1]] = list = [];
+    else if (v.startsWith('[') && v.endsWith(']') && !v.startsWith('[[')) out[kv[1]] = v.slice(1, -1).split(',').map((s) => unquote(s.trim())).filter(Boolean);
+    else out[kv[1]] = unquote(v);
+  }
+  return out;
+}
+
+/** Event notes and all note names in the vault, reading only the start of each note. */
+function readNotes(vault: string): { events: EventNote[]; noteNames: Set<string> } {
+  const events: EventNote[] = [];
+  const noteNames = new Set<string>();
+  const buf = Buffer.alloc(8192);
+  const walk = (dir: string) => {
+    for (const d of readdirSync(dir, { withFileTypes: true })) {
+      if (d.name.startsWith('.')) continue;
+      const p = join(dir, d.name);
+      if (d.isDirectory()) { walk(p); continue; }
+      if (!d.name.endsWith('.md')) continue;
+      const name = d.name.slice(0, -3);
+      noteNames.add(name);
+      const fd = openSync(p, 'r');
+      const n = readSync(fd, buf, 0, buf.length, 0);
+      closeSync(fd);
+      const e = eventNote(name, frontmatter(buf.toString('utf8', 0, n)));
+      if (e) events.push(e);
+    }
+  };
+  try { walk(vault); } catch { /* an unreadable folder just means fewer notes */ }
+  return { events, noteNames };
 }

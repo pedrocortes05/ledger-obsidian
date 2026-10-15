@@ -117,9 +117,12 @@ export function parseTagQuery(q: string): TagQuery | undefined {
   return m ? { key: m[1], value: m[2]?.trim() } : undefined;
 }
 
-/** Tag names and values compare case-insensitively. */
+/** A value for comparing: a link by the note it points to ([[A|alias]] and [[A#h]] are [[A]]), lower case. */
+const norm = (v: string): string => (/^\s*\[\[([^\]|#]+)/.exec(v)?.[1] ?? v).trim().toLowerCase();
+
+/** Tag names and values compare case-insensitively, links by their note. */
 const tagMatches = (md: Metadata, q: TagQuery): boolean =>
-  Object.entries(md).some(([k, v]) => k.toLowerCase() === q.key.toLowerCase() && (q.value === undefined || v.trim().toLowerCase() === q.value.toLowerCase()));
+  Object.entries(md).some(([k, v]) => k.toLowerCase() === q.key.toLowerCase() && (q.value === undefined || norm(v) === norm(q.value)));
 
 /**
  * The transactions carrying a tag in the period, with both sides: what was

@@ -1681,3 +1681,13 @@ body .lg-ledger .ledger-header select { background-color: var(--background-modif
 body .lg-form .ledger-button-group button:first-child,
 body .lg-form .ledger-button-group button:last-child,
 body .lg-form .ledger-button-group button { border-radius: 999px; border: 0; }
+
+/* ```ledger-event``` and ```ledger-events``` */
+.lg-event-totals { display: flex; flex-direction: column; gap: 4px; padding: 4px 4px 10px; border-bottom: 1px solid var(--background-modifier-border); margin-bottom: 4px; }
+.lg-event-total { display: flex; flex-wrap: wrap; gap: 14px; }
+.lg-event-stat { font-size: 18px; font-weight: 700; }
+.lg-event-stat.is-pos { color: var(--lg-income); }
+.lg-event-stat.is-spent { color: var(--lg-spent); }
+.lg-event-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.lg-event-tag { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--background-modifier-hover); color: var(--text-muted); }
+.lg-tx.is-other .lg-tx-payee { color: var(--text-muted); }

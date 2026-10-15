@@ -11,6 +11,7 @@ import {
 import type { Operation } from '../src/modals';
 import { Commentline, EnhancedTransaction } from '../src/parser';
 import { BudgetLine, TxRow } from '../src/finance/model';
+import { EVENT_KEY, EventNote, eventsOn, linkTarget } from '../src/finance/events';
 import type { TransactionCache } from '../src/parser';
 import { ISettings } from '../src/settings';
 import { emptyTransaction, TxType } from '../src/transaction-utils';
@@ -177,6 +178,8 @@ export class TxForm implements Overlay {
   private metaText = new Map<number, string>();
   /** The text that will be written; set once validated. */
   text?: string;
+  /** Event notes, so ctrl-e can tag the event happening on the transaction's date. */
+  events: EventNote[] = [];
 
   constructor(private cache: TransactionCache, private settings: ISettings, readonly operation: Operation, readonly original?: EnhancedTransaction, init: QuickInit = {}) {
     const { values, leadingComments } = initialValues(this.ctx(), operation === 'new' ? { txType: init.type, payee: init.payee } : undefined);
@@ -251,7 +254,10 @@ export class TxForm implements Overlay {
       const c = text.indexOf(':');
       if (c < 0) return rankMatches([...this.cache.metadataValues.keys()], text);
       const key = text.slice(0, c).trim();
-      return rankMatches(metadataValueSuggestions(this.cache, key).values, text.slice(c + 1)).map((v) => `${key}: ${v}`);
+      // Events on the transaction's date come first.
+      const on = key.toLowerCase() === EVENT_KEY ? eventsOn(this.events, this.values.date).map((e) => `[[${e.name}]]`) : [];
+      const values = [...new Set([...on, ...metadataValueSuggestions(this.cache, key).values])];
+      return rankMatches(values, text.slice(c + 1)).map((v) => `${key}: ${v}`);
     }
     return [];
   }
@@ -295,6 +301,19 @@ export class TxForm implements Overlay {
     this.values.metadata = [...this.values.metadata, row];
     this.metaText.set(row.id, '');
     this.at = this.fields().length - 1;
+  }
+
+  /** Tag the event on this date (trips first); again cycles to the next one. */
+  private tagEvent(): void {
+    const on = eventsOn(this.events, this.values.date);
+    if (!on.length) { this.error = `No event note on ${this.values.date}.`; return; }
+    const v = this.values;
+    const at = v.metadata.findIndex((r) => r.key.toLowerCase() === EVENT_KEY);
+    const current = at >= 0 ? linkTarget(v.metadata[at].value) : undefined;
+    const i = current ? (on.findIndex((e) => e.name === current) + 1) % on.length : 0;
+    const text = `${EVENT_KEY}: [[${on[i].name}]]`;
+    if (at >= 0) { const row = v.metadata[at]; this.metaText.set(row.id, text); v.metadata[at] = { ...row, key: EVENT_KEY, value: `[[${on[i].name}]]`, needsValue: false }; }
+    else { const row = { ...makeMetaRow(), key: EVENT_KEY, value: `[[${on[i].name}]]`, needsValue: false }; v.metadata = [...v.metadata, row]; this.metaText.set(row.id, text); }
   }
 
   private remove(): void {
@@ -359,9 +378,11 @@ export class TxForm implements Overlay {
       else row(f, f.j === 0 ? 'Tags & meta' : '', shown(f, 'tag, or key: value'));
     }
     if (!v.metadata.length) lines.push(`${' '.repeat(lw)}${faint('ctrl-t adds a tag or key: value')}`);
+    const on = eventsOn(this.events, v.date);
+    if (on.length && !v.metadata.some((r) => r.key.toLowerCase() === EVENT_KEY)) lines.push(`${' '.repeat(lw)}${fg(C.accent, `ctrl-e tags event: [[${on[0].name}]]${on.length > 1 ? ` (+${on.length - 1} more)` : ''}`)}`);
     lines.push('');
     if (this.error) lines.push(fg(C.bad, this.error));
-    lines.push(faint('↑↓ field · tab complete · ←→ type · ctrl-n split · ctrl-b budget line · ctrl-t tag'));
+    lines.push(faint('↑↓ field · tab complete · ←→ type · ctrl-n split · ctrl-b budget line · ctrl-t tag · ctrl-e event'));
     lines.push(faint('ctrl-d remove line/tag · ctrl-s or ↵ on the last field: review · esc cancel'));
     return box(title, lines, w);
   }
@@ -383,6 +404,7 @@ export class TxForm implements Overlay {
     if (k === '\x0e') { this.addLine(false); return; } // ctrl-n
     if (k === '\x02') { this.addLine(true); return; } // ctrl-b
     if (k === '\x14') { this.addMeta(); return; } // ctrl-t
+    if (k === '\x05') { this.tagEvent(); return; } // ctrl-e
     if (k === '\x04') { this.remove(); return; } // ctrl-d
     if (k === UP || k === SHIFT_TAB) { this.move(-1); return; }
     if (k === DOWN) { this.move(1); return; }

@@ -135,6 +135,36 @@ finance [--once] [--period ytd] [--preset all|overview|spending|wealth|review] [
 
 Build it with `npm run build:cli`, which writes `bin/finance.cjs`.
 
+## Events
+
+Tag transactions with the note of the event they belong to — a TaskNotes note
+tagged `event` — and the plugin connects the two:
+
+```
+2026/05/16 Bistro
+    ; event: [[2026-05-14 Porto trip]]
+    Expenses:Food:Restaurants    $640.00
+    Liabilities:CreditCard
+```
+
+An event's dates are its `scheduled` day through `due`, or `scheduled` plus
+`timeEstimate` (minutes) when that's a day or more.
+
+- ````ledger-event```` in an event note shows what its transactions received
+  (their Income postings) and spent (the tagged Expenses postings), and the
+  list. `event: "[[Another note]]"` shows another one. In a note that isn't an
+  event and has no transactions it shows nothing, so it can go in the TaskNotes
+  body template.
+- ````ledger-events```` lists every event with its cost, newest first, with
+  totals by the notes' tags (#trip, #race). Options: `year: 2026`, `tag: trip`.
+- Alerts (dashboard, Alerts note and terminal): transactions tagged with a note
+  that doesn't exist (renaming a note doesn't update the ledger), and spending
+  during a multi-day event in the last 60 days with no event tag.
+  `; event: none` marks a transaction as not part of the event.
+- In the terminal app's form, `ctrl-e` tags the event on the transaction's date
+  (trips first; again for the next one), and completing `event:` lists that
+  day's events first. `%event=[[Note]]` in `f` filters by one.
+
 ## Development
 
 ```sh

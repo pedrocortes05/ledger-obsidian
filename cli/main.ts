@@ -30,6 +30,7 @@ import { load, Loaded, today } from './load';
 import { AccountPrompt, BudgetEditor, BudgetPicker, CardsMenu, Confirm, Overlay, TxDetail, TxForm } from './overlays';
 import { register, RegisterRow, tagRegister, txKey, under, withParents } from '../src/finance/register';
 import { budgetBlockText, budgetFor, budgetOn, saveBudgets } from '../src/finance/budgets';
+import { eventAlerts } from '../src/finance/events';
 import { buildTransactionText, FormContext, initialValues, splitVirtual } from '../src/form-logic';
 import { dealiasAccount } from '../src/account-utils';
 import type { Operation } from '../src/modals';
@@ -188,7 +189,8 @@ class App {
   private ctx(): P.Ctx | undefined {
     const m = this.model();
     if (!m || !this.data) return undefined;
-    const alerts = financeAlerts(m, this.data.alerts, this.data.cache.parsingErrors.length);
+    const names = this.data.noteNames;
+    const alerts = [...financeAlerts(m, this.data.alerts, this.data.cache.parsingErrors.length), ...eventAlerts(this.data.cache.transactions, this.data.events, (n) => names.has(n.split('/').pop()!), today())];
     if (this.data.note) alerts.unshift({ level: 'info', source: 'valuation', text: this.data.note });
     const reg = !this.filter ? undefined
       : this.filter.startsWith('%') ? tagRegister(this.data.cache.transactions, this.filter, m.period, DEFAULT_CONFIG.reviewTag)
@@ -255,6 +257,7 @@ class App {
   private openForm(operation: Operation, row?: TxRow): void {
     if (!this.data) return;
     const form = new TxForm(this.data.cache, this.data.settings, operation, row?.tx);
+    form.events = this.data.events;
     this.overlay = {
       o: form,
       onSubmit: () => {

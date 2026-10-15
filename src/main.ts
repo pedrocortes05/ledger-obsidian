@@ -1,5 +1,6 @@
 import { getTransactionCache, LedgerModifier } from './file-interface';
 import { FinanceAlertsBlock, FinanceDashboardBlock } from './finance/blocks';
+import { EventBlock, EventsBlock } from './finance/eventBlocks';
 import { FinanceService } from './finance/service';
 import { billIcon } from './graphics';
 import { LedgerView, LedgerViewType } from './ledgerview';
@@ -64,6 +65,12 @@ export default class LedgerPlugin extends Plugin {
     );
     this.registerMarkdownCodeBlockProcessor('ledger-alerts', (source, el, ctx) =>
       ctx.addChild(new FinanceAlertsBlock(el, this, source)),
+    );
+    this.registerMarkdownCodeBlockProcessor('ledger-event', (source, el, ctx) =>
+      ctx.addChild(new EventBlock(el, this, source, ctx.sourcePath)),
+    );
+    this.registerMarkdownCodeBlockProcessor('ledger-events', (source, el, ctx) =>
+      ctx.addChild(new EventsBlock(el, this, source)),
     );
     this.registerTxCacheSubscription(() => this.finance.invalidate());
 

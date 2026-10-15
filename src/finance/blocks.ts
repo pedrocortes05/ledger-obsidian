@@ -15,6 +15,8 @@ import { CardId, CARDS, presetOf, PRESETS } from './cards';
 import { buildModel, DEFAULT_CONFIG, FinanceModel, PERIODS, PeriodId, TxRow } from './model';
 import { FinanceData, parseAlertSource, todayISO } from './service';
 import { renderFinance } from './ui/dashboardView';
+import { eventAlerts } from './events';
+import { eventNotes, noteExists } from './eventBlocks';
 import { button, el } from './ui/dom';
 
 const ICON: Record<string, string> = { bad: '✗', warn: '!', info: 'i' };
@@ -71,7 +73,7 @@ export class FinanceDashboardBlock extends MarkdownRenderChild {
   private paint(loading?: string): void {
     const { plugin } = this;
     const m = this.data ? model(plugin, this.data, this.period) : undefined;
-    const alerts: FinanceAlert[] = m && this.alertConfig ? financeAlerts(m, this.alertConfig, plugin.txCache.parsingErrors.length) : [];
+    const alerts: FinanceAlert[] = m && this.alertConfig ? [...financeAlerts(m, this.alertConfig, plugin.txCache.parsingErrors.length), ...eventAlerts(plugin.txCache.transactions, eventNotes(plugin.app), noteExists(plugin.app), todayISO())] : [];
     if (this.data?.note) alerts.unshift({ level: 'info', source: 'valuation', text: this.data.note });
     const ledgerFile = () => plugin.app.vault.getFileByPath(plugin.settings.ledgerFile);
     renderFinance(this.containerEl, {
@@ -123,7 +125,7 @@ export class FinanceAlertsBlock extends MarkdownRenderChild {
       el(now, 'div', 'lg-eyebrow', 'Showing now');
       el(now, 'div', 'lg-muted', 'Valuing your ledger…');
     } else {
-      const alerts = financeAlerts(m, cfg, this.plugin.txCache.parsingErrors.length).filter((a) => a.source !== 'config');
+      const alerts = [...financeAlerts(m, cfg, this.plugin.txCache.parsingErrors.length), ...eventAlerts(this.plugin.txCache.transactions, eventNotes(this.plugin.app), noteExists(this.plugin.app), todayISO())].filter((a) => a.source !== 'config');
       el(now, 'div', 'lg-eyebrow', `Showing now · ${alerts.length}`);
       if (!alerts.length) el(now, 'div', 'lg-muted', 'Nothing to flag.');
       for (const a of alerts) {
