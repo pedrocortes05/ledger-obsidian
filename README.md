@@ -161,6 +161,9 @@ An event's dates are its `scheduled` day through `due`, or `scheduled` plus
   that doesn't exist (renaming a note doesn't update the ledger), and spending
   during a multi-day event in the last 60 days with no event tag.
   `; event: none` marks a transaction as not part of the event.
+- In the terminal app, `f` → `!%event` lists exactly that spending, with its event. Mark rows
+  (`space`, `*`) and `T` tags them with an event (that day's first) or `none`, after a
+  preview; tagged ones drop off the list. `T` works in any register.
 - In the terminal app's form, `ctrl-e` tags the event on the transaction's date
   (trips first; again for the next one), and completing `event:` lists that
   day's events first. `%event=[[Note]]` in `f` filters by one.

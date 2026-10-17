@@ -1,4 +1,4 @@
-import { brokenEvents, eventAlerts, eventNote, eventsOn, eventTotals, linkTarget, txEvents, untaggedDuring } from '../src/finance/events';
+import { brokenEvents, eventAlerts, eventNote, eventsOn, eventTotals, linkTarget, setEventTag, txEvents, untaggedDuring, untaggedRegister } from '../src/finance/events';
 import { parse } from '../src/parser';
 import { settingsWithDefaults } from '../src/settings';
 
@@ -68,4 +68,21 @@ test('totals per event, the aliased link included', () => {
     ['Renamed trip', 50, 1, undefined],
     ['2026-05-14 Porto trip', 3640, 2, '2026-05-14'],
   ]);
+});
+
+test('the untagged register lists what the alert counts, with its event', () => {
+  const r = untaggedRegister(cache.transactions, [porto, dinner], '2026-05-23');
+  expect(r.untagged).toBe(true);
+  expect(r.rows.map((x) => [x.payee, x.amount, x.event])).toEqual([['Tacos', 200, '2026-05-14 Porto trip']]);
+  expect(r.total).toBe(200);
+});
+
+test('setting the event tag adds it under the header or replaces it', () => {
+  const block = '2026/05/15 Tacos\n\tExpenses:Food    $200.00\n\tAssets:Cash';
+  expect(setEventTag(block, '[[Porto]]')).toBe('2026/05/15 Tacos\n\t; event: [[Porto]]\n\tExpenses:Food    $200.00\n\tAssets:Cash');
+  const tagged = '2026/05/15 Tacos\n    ; :unreviewed:\n    ; Event: [[Old]]\n    Expenses:Food    $200.00\n    Assets:Cash';
+  expect(setEventTag(tagged, 'none')).toBe('2026/05/15 Tacos\n    ; :unreviewed:\n    ; event: none\n    Expenses:Food    $200.00\n    Assets:Cash');
+  // A tag on a posting is left alone; the transaction-level one is added.
+  const posting = '2026/05/15 Tacos\n    Expenses:Food    $200.00  ; event: [[X]]\n    Assets:Cash';
+  expect(setEventTag(posting, '[[Y]]')).toBe('2026/05/15 Tacos\n    ; event: [[Y]]\n    Expenses:Food    $200.00  ; event: [[X]]\n    Assets:Cash');
 });

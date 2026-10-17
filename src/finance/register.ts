@@ -19,6 +19,8 @@ export interface RegisterRow extends TxRow {
   spent?: number;
   /** In a tag register: neither, e.g. a transfer; the tagged amount is shown but not counted. */
   other?: boolean;
+  /** In the untagged register (!%event): the event note the transaction fell in. */
+  event?: string;
   /** Amount that hit the account, in its natural direction. */
   amount: number;
   /** Running balance after this transaction, natural direction. */
@@ -39,6 +41,8 @@ export interface Register {
   /** Set for a tag register (%key=value): the period's received and spent, per commodity. */
   tag?: string;
   totals?: Record<string, { received: number; spent: number }>;
+  /** Set for the untagged register (!%event): spending during recent trips with no event tag. */
+  untagged?: boolean;
 }
 
 export const under = (account: string, parent: string): boolean => account === parent || account.startsWith(`${parent}:`);

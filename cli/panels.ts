@@ -275,10 +275,11 @@ export function registerBox(c: Ctx, w: number, n: number, focus: boolean): strin
     const sel = focus && i === c.selected;
     const mark = c.marked.has(txKey(r.tx)) ? fg(C.accent, '●') : r.unreviewed ? fg(C.spent, '·') : ' ';
     const crossed = isOver(i) && !isOver(i + 1) ? fg(C.bad, '▲ over budget ') : '';
-    const left = `${sel ? fg(C.accent, '▸') : ' '}${mark} ${faint(pad(dayMonth(r.date), 7))}${sel ? bold(r.payee) : r.payee} ${crossed}${faint(r.account)}`;
+    const trip = r.event ? fg(C.accent, `${r.event.replace(/^\d{4}-\d{2}-\d{2}(T\d{4})? /, '')} `) : '';
+    const left = `${sel ? fg(C.accent, '▸') : ' '}${mark} ${faint(pad(dayMonth(r.date), 7))}${sel ? bold(r.payee) : r.payee} ${crossed}${trip}${faint(r.account)}`;
     const last = budget
       ? (isOver(i) ? fg(C.bad, amt(spentTo[i], r.commodity)) : faint(amt(spentTo[i], r.commodity)))
-      : faint(amt(r.balance, r.commodity));
+      : reg.untagged && r.commodity !== '$' ? '' : faint(amt(r.balance, r.commodity));
     if (reg.tag) {
       // received · spent · running net; a row with neither shows its tagged amount greyed.
       const cell = (v: number | undefined, color: RGB) => (v ? fg(color, amt(v, r.commodity)) : '');
@@ -301,6 +302,8 @@ export function registerBox(c: Ctx, w: number, n: number, focus: boolean): strin
     const left = budget.limit - reg.total;
     const state = left >= 0 ? `${money(left, true)} ${faint('left')}` : fg(C.bad, `${money(-left, true)} over`);
     summary = `${bold(`Budget · ${short(reg.account)}`)}  ${money(reg.total, true)} ${faint(`of ${money(budget.limit)} in ${c.m.period.label.toLowerCase()} ·`)} ${state}  ${faint(`· ${rows.length} transactions · right: spent so far`)}`;
+  } else if (reg.untagged) {
+    summary = `${bold('!%event')}  ${rows.length ? `${rows.length} untagged during recent trips · ${money(reg.total, true)}` : 'nothing untagged during recent trips'}  ${faint('· space mark · T tag them')}`;
   } else if (reg.tag) {
     // Per commodity, so a trip in USD stays apart from pesos; received only when there was any.
     const cur = (v: number, k: string) => (k === '$' ? money(v, true) : `${v.toFixed(2)} ${k}`);
@@ -311,5 +314,5 @@ export function registerBox(c: Ctx, w: number, n: number, focus: boolean): strin
   } else {
     summary = `${bold(reg.account)}  ${faint(`${rows.length} in ${c.m.period.label.toLowerCase()} · total`)} ${money(reg.total, true)}  ${faint('· balance')} ${money(reg.balance)}`;
   }
-  return box('TRANSACTIONS', [cut(summary, inner), faint('─'.repeat(inner)), ...lines], w, marks.trim() || faint(budget ? 'budget' : reg.tag ? 'tag' : 'register'));
+  return box('TRANSACTIONS', [cut(summary, inner), faint('─'.repeat(inner)), ...lines], w, marks.trim() || faint(budget ? 'budget' : reg.tag ? 'tag' : reg.untagged ? 'untagged' : 'register'));
 }

@@ -10,7 +10,8 @@
 
 import { EnhancedTransaction, getPostings } from '../parser';
 import type { FinanceAlert } from './alerts';
-import { tagRegister } from './register';
+import { hasTag } from '../transaction-utils';
+import { Register, RegisterRow, tagRegister } from './register';
 
 export const EVENT_KEY = 'event';
 
@@ -129,4 +130,54 @@ export function eventAlerts(transactions: EnhancedTransaction[], notes: EventNot
     out.push({ level: 'info', source: 'events', text: `${u.note.name}: ${u.txs.length} untagged transaction${u.txs.length > 1 ? 's' : ''} on ${dm(u.note.from)}–${dm(last)}` });
   }
   return out;
+}
+
+/**
+ * The transactions untaggedDuring finds, as a register (`!%event` in the
+ * terminal app): what each spent, newest first, with the event it fell in.
+ */
+export function untaggedRegister(transactions: EnhancedTransaction[], notes: EventNote[], today: string, reviewTag = 'unreviewed'): Register {
+  const rows: RegisterRow[] = [];
+  for (const { note, txs } of untaggedDuring(transactions, notes, today)) {
+    for (const tx of txs) {
+      const spend = getPostings(tx).filter((p) => /^Expenses(:|$)/.test(p.dealiasedAccount));
+      const usd = spend.flatMap((p) => p.amounts).filter((a) => a.commodity === '$');
+      const use = usd.length ? usd : spend.flatMap((p) => p.amounts);
+      rows.push({
+        date: tx.value.dateISO,
+        payee: tx.value.payee,
+        amount: use.reduce((s, a) => s + a.quantity, 0),
+        account: spend.length > 1 ? `${spend[0].dealiasedAccount} +${spend.length - 1}` : spend[0]?.dealiasedAccount ?? '',
+        status: tx.value.status ?? '',
+        unreviewed: hasTag(tx, reviewTag),
+        tx,
+        balance: 0,
+        commodity: use[0]?.commodity ?? '$',
+        event: note.name,
+      });
+    }
+  }
+  rows.sort((a, b) => b.date.localeCompare(a.date));
+  let run = 0;
+  for (const r of [...rows].reverse()) if (r.commodity === '$') r.balance = run += r.amount;
+  return { account: UNTAGGED, sign: 1, rows, total: run, balance: run, untagged: true };
+}
+
+/** The filter that shows untaggedRegister. */
+export const UNTAGGED = `!%${EVENT_KEY}`;
+
+/**
+ * A transaction block with `; event: value` on the transaction: an existing
+ * transaction-level event line is replaced, else one goes under the header.
+ */
+export function setEventTag(block: string, value: string): string {
+  const lines = block.split('\n');
+  const firstPosting = lines.findIndex((l, i) => i > 0 && /^\s+[^\s;]/.test(l));
+  const end = firstPosting < 0 ? lines.length : firstPosting;
+  const indent = (firstPosting >= 0 ? /^\s+/.exec(lines[firstPosting])?.[0] : undefined) ?? '    ';
+  const at = lines.findIndex((l, i) => i > 0 && i < end && new RegExp(`^\\s*;\\s*${EVENT_KEY}\\s*:`, 'i').test(l));
+  const line = `${indent}; ${EVENT_KEY}: ${value}`;
+  if (at >= 0) lines[at] = line;
+  else lines.splice(1, 0, line);
+  return lines.join('\n');
 }
