@@ -556,7 +556,7 @@ class App {
     else if (k === 'e') { const r = this.current(); if (r) this.openForm('modify', r); }
     else if (k === 'E') { const r = this.current(); if (r) this.editRaw(r); }
     else if (k === 'v') { const r = this.current(); if (r?.unreviewed) this.review(r); else this.say('already reviewed'); }
-    else if (/^[0-9]$/.test(k)) { const id = this.show.byKey(k); if (id) this.show.toggle(id); }
+    else if (/^[0-9]$/.test(k)) this.show.toggleKey(k);
     else if (k === 'p') this.say(`preset: ${this.show.cycle()}`);
     else if (k === 'm') this.overlay = { o: new CardsMenu(this.show) };
     else if (k === 'f') this.pickFilter();

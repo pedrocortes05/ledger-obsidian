@@ -70,6 +70,16 @@ export class Visibility {
     return CARDS.find((c) => c.key === key)?.id;
   }
 
+  /** Toggle every card on a key together (budgets and goals share 3): hide them all if any shows. */
+  toggleKey(key: string): void {
+    const ids = CARDS.filter((c) => c.key === key).map((c) => c.id);
+    if (!ids.length) return;
+    const show = !ids.some((id) => this.visible.has(id));
+    for (const id of ids) if (show) this.visible.add(id); else this.visible.delete(id);
+    if (!this.visible.size) this.visible.add('hero');
+    this.save();
+  }
+
   private save(): void {
     try {
       mkdirSync(dirname(FILE), { recursive: true });

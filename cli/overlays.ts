@@ -74,7 +74,7 @@ export class CardsMenu implements Overlay {
       const it = this.items[this.at];
       if (it.kind === 'preset') this.v.apply(it.id); else this.v.toggle(it.id);
     } else if (k === 'p') this.v.cycle();
-    else if (/^[0-9]$/.test(k)) { const id = this.v.byKey(k); if (id) this.v.toggle(id); }
+    else if (/^[0-9]$/.test(k)) this.v.toggleKey(k);
     return;
   }
 }
@@ -674,9 +674,9 @@ export class SetAsideOverlay implements Overlay {
       const raw = (this.amounts.get(r.account) ?? '').replace(/,/g, '');
       if (!raw || raw === '-') continue;
       const v = Number(raw);
-      if (!Number.isFinite(v)) return `${short(r.account)}: not an amount`;
-      if (v > r.free + 0.005) return `${short(r.account)}: only ${money(r.free, true)} is free`;
-      if (-v > (r.aside[this.goal] ?? 0) + 0.005) return `${short(r.account)}: only ${money(r.aside[this.goal] ?? 0, true)} is set aside for ${this.goal}`;
+      if (!Number.isFinite(v)) return `${r.account}: not an amount`;
+      if (v > r.free + 0.005) return `${r.account}: only ${money(r.free, true)} is free`;
+      if (-v > (r.aside[this.goal] ?? 0) + 0.005) return `${r.account}: only ${money(r.aside[this.goal] ?? 0, true)} is set aside for ${this.goal}`;
       if (Math.abs(v) >= 0.005) out[r.account] = v;
     }
     if (!Object.keys(out).length) return 'Type an amount for at least one account';
@@ -684,18 +684,21 @@ export class SetAsideOverlay implements Overlay {
   }
 
   render(width: number): string[] {
-    const w = Math.min(width, 96);
+    // The whole account (without Assets:), so accounts with the same last part are told apart.
+    const name = (a: string) => a.replace(/^Assets:/, '');
+    const nameW = Math.min(48, Math.max(20, ...this.rows.map((r) => name(r.account).length)) + 2);
+    const w = Math.min(width, nameW + 52);
     const inner = w - 4;
     const lines = [
       `${this.at === 0 ? fg(C.accent, '▸') : ' '} ${dim('Goal')}  ${this.goals.length ? this.goals.map((g) => (g === this.goal ? inverse(` ${g} `) : dim(` ${g} `))).join('') : fg(C.bad, 'none — add goals: to the Alerts note')}`,
       '',
-      faint(`  ${pad('Account', 34)}${'free'.padStart(14)}${'set aside'.padStart(14)}${'amount'.padStart(16)}`),
+      faint(`  ${pad('Account', nameW)}${'free'.padStart(14)}${'set aside'.padStart(14)}${'amount'.padStart(16)}`),
     ];
     this.rows.forEach((r, i) => {
       const sel = this.at === i + 1;
       const amt = this.amounts.get(r.account) ?? '';
       const shown = sel ? `${amt}${fg(C.accent, '▏')}` : amt || faint('—');
-      lines.push(`${sel ? fg(C.accent, '▸') : ' '} ${pad(sel ? bold(short(r.account)) : short(r.account), 34)}${money(r.free, true).padStart(14)}${faint(money(r.aside[this.goal] ?? 0, true).padStart(14))}${' '.repeat(Math.max(1, 16 - vis(shown)))}${shown}`);
+      lines.push(`${sel ? fg(C.accent, '▸') : ' '} ${pad(sel ? bold(name(r.account)) : name(r.account), nameW)}${money(r.free, true).padStart(14)}${faint(money(r.aside[this.goal] ?? 0, true).padStart(14))}${' '.repeat(Math.max(1, 16 - vis(shown)))}${shown}`);
     });
     const res = this.result();
     if (typeof res !== 'string') {

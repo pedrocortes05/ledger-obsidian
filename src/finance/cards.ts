@@ -9,7 +9,8 @@ export const CARDS: { id: CardId; key: string; label: string; title: string }[] 
   { id: 'alerts', key: '1', label: 'Alerts', title: 'ALERTS' },
   { id: 'flow', key: '2', label: 'Income & spending', title: 'FLOW' },
   { id: 'budgets', key: '3', label: 'Budgets', title: 'BUDGETS' },
-  { id: 'goals', key: '', label: 'Savings goals', title: 'GOALS' },
+  // Budgets and goals share 3: both are money set against a plan.
+  { id: 'goals', key: '3', label: 'Savings goals', title: 'GOALS' },
   { id: 'categories', key: '4', label: 'Categories', title: 'CATEGORIES' },
   { id: 'cashflow', key: '5', label: 'Cash flow', title: 'CASH FLOW' },
   { id: 'networth', key: '6', label: 'Net worth history', title: 'NET WORTH' },
