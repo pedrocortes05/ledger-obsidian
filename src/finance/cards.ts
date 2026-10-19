@@ -1,7 +1,7 @@
 /** Finance dashboard cards and presets, shared by Obsidian and the terminal. Pure. */
 
 export type CardId =
-  | 'hero' | 'alerts' | 'flow' | 'budgets' | 'categories' | 'cashflow'
+  | 'hero' | 'alerts' | 'flow' | 'budgets' | 'goals' | 'categories' | 'cashflow'
   | 'networth' | 'investments' | 'accounts' | 'loans' | 'recent';
 
 export const CARDS: { id: CardId; key: string; label: string; title: string }[] = [
@@ -9,6 +9,7 @@ export const CARDS: { id: CardId; key: string; label: string; title: string }[] 
   { id: 'alerts', key: '1', label: 'Alerts', title: 'ALERTS' },
   { id: 'flow', key: '2', label: 'Income & spending', title: 'FLOW' },
   { id: 'budgets', key: '3', label: 'Budgets', title: 'BUDGETS' },
+  { id: 'goals', key: '', label: 'Savings goals', title: 'GOALS' },
   { id: 'categories', key: '4', label: 'Categories', title: 'CATEGORIES' },
   { id: 'cashflow', key: '5', label: 'Cash flow', title: 'CASH FLOW' },
   { id: 'networth', key: '6', label: 'Net worth history', title: 'NET WORTH' },
@@ -20,9 +21,9 @@ export const CARDS: { id: CardId; key: string; label: string; title: string }[] 
 
 export const PRESETS: { id: string; label: string; cards: CardId[] }[] = [
   { id: 'all', label: 'All', cards: CARDS.map((c) => c.id) },
-  { id: 'overview', label: 'Overview', cards: ['hero', 'alerts', 'flow', 'budgets', 'recent'] },
+  { id: 'overview', label: 'Overview', cards: ['hero', 'alerts', 'flow', 'budgets', 'goals', 'recent'] },
   { id: 'spending', label: 'Spending', cards: ['flow', 'budgets', 'categories', 'cashflow', 'recent'] },
-  { id: 'wealth', label: 'Wealth', cards: ['hero', 'networth', 'investments', 'accounts', 'loans'] },
+  { id: 'wealth', label: 'Wealth', cards: ['hero', 'goals', 'networth', 'investments', 'accounts', 'loans'] },
   { id: 'review', label: 'Review', cards: ['alerts', 'recent'] },
 ];
 

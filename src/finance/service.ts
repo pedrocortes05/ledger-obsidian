@@ -150,7 +150,7 @@ export function parseAlertSource(source: string | undefined): AlertConfig {
   try {
     return parseAlertConfig(parseYaml(source));
   } catch (e) {
-    return { builtin: {}, rules: [], errors: [`YAML: ${firstLine(e)}`] };
+    return { builtin: {}, rules: [], goals: [], errors: [`YAML: ${firstLine(e)}`] };
   }
 }
 

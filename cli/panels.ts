@@ -1,6 +1,7 @@
 /** Dashboard panels: each renders the model as a box `width` columns wide. */
 
 import { FinanceAlert } from '../src/finance/alerts';
+import type { Goal } from '../src/finance/goals';
 import { FinanceModel, TxRow } from '../src/finance/model';
 import { Register, txKey } from '../src/finance/register';
 import { bar, BLOCKS, bold, box, C, cut, dayMonth, dim, faint, fg, pad, padStart, PALETTE, RGB, sparkline, vis } from './term';
@@ -17,6 +18,8 @@ export interface Ctx {
   marked: Set<string>;
   /** Set when the register is a budget: its limit for the period. */
   budget?: { account: string; limit: number };
+  /** Savings goals from the Alerts note, with what's set aside. */
+  goals: Goal[];
 }
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -211,6 +214,26 @@ export function investmentsBox(c: Ctx, w: number): string[] {
     return spread(`${fg(PALETTE[i % PALETTE.length], '●')} ${pad(h.group, 8)} ${padStart(bold(compact(h.market)), 9)} ${faint(`${Math.round((h.market / total) * 100)}%`)}`, g, inner);
   })];
   return box('INVESTMENTS', lines, w);
+}
+
+/** Savings goals: set aside / target, where the money is, and what's still needed. */
+export function goalsBox(c: Ctx, w: number): string[] {
+  if (!c.goals.length) return [];
+  const inner = w - 4;
+  const lines: string[] = [];
+  for (const g of c.goals) {
+    const head = g.target
+      ? `${bold(g.name)}  ${compact(g.saved)} ${faint(`/ ${compact(g.target)}`)}  ${fg(C.income, `${Math.round((g.pct ?? 0) * 100)}%`)}`
+      : `${bold(g.name)}  ${compact(g.saved)} ${faint('set aside · no target')}`;
+    const when = g.target && g.by ? faint(`${compact(g.perMonth ?? 0)}/mo to ${g.by}`) : g.target ? faint(`${compact(g.left ?? 0)} to go`) : '';
+    lines.push(spread(head, when, inner));
+    if (g.target) {
+      const full = Math.round(Math.min(1, g.pct ?? 0) * inner);
+      lines.push(fg(C.income, '━'.repeat(full)) + faint('━'.repeat(inner - full)));
+    }
+    if (g.parts.length) lines.push(faint(`  ${g.parts.map((p) => `${leaf2(p.account.replace(/^Assets:(Banking:)?/, ''))} ${compact(p.amount)}`).join(' · ')}`));
+  }
+  return box('GOALS', lines, w, faint('s set aside'));
 }
 
 export function accountsBox(c: Ctx, w: number, n: number): string[] {

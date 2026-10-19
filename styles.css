@@ -1691,3 +1691,10 @@ body .lg-form .ledger-button-group button { border-radius: 999px; border: 0; }
 .lg-event-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .lg-event-tag { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--background-modifier-hover); color: var(--text-muted); }
 .lg-tx.is-other .lg-tx-payee { color: var(--text-muted); }
+
+/* Savings goals */
+.lg-goal { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; }
+.lg-goal + .lg-goal { border-top: 1px solid var(--background-modifier-border); }
+.lg-goal-head { display: flex; justify-content: space-between; gap: 12px; }
+.lg-goal-track { background: color-mix(in srgb, var(--lg-income) 16%, transparent); }
+.lg-goal-fill { background: var(--lg-income); }

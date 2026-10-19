@@ -17,7 +17,7 @@ import { ISettings } from '../src/settings';
 import { emptyTransaction, TxType } from '../src/transaction-utils';
 import { CARDS, PRESETS, Visibility } from './cards';
 import { compact, money, short } from './panels';
-import { bold, box, C, cut, dim, faint, fg, inverse, pad, shortDate } from './term';
+import { bold, box, C, cut, dim, faint, fg, inverse, pad, shortDate, vis } from './term';
 
 export type KeyResult = 'close' | 'submit' | undefined;
 
@@ -637,6 +637,98 @@ export class BudgetEditor implements Overlay {
     if (BACKSPACE.includes(k)) { a.q = a.q.slice(0, -1); a.pick = 0; return; }
     if (k === '\x15') { a.q = ''; a.pick = 0; return; }
     if (!k.startsWith(ESC) && [...k].every((ch) => ch >= ' ')) { a.q += k; a.pick = 0; }
+    return;
+  }
+}
+
+// ------------------------------------------------------------------ set aside
+
+export interface SetAsideRow {
+  account: string;
+  /** The account's own balance: what's free in it. */
+  free: number;
+  /** Already set aside from it, per goal. */
+  aside: Record<string, number>;
+}
+
+/**
+ * Set money aside for a goal (or take it back with a negative amount): one
+ * amount per account, never more than what's free in it, never taking back
+ * more than is set aside from it.
+ */
+export class SetAsideOverlay implements Overlay {
+  goal: string;
+  private at = 0;
+  private amounts = new Map<string, string>();
+  error = '';
+
+  constructor(private goals: string[], private rows: SetAsideRow[]) {
+    this.goal = goals[0] ?? '';
+  }
+
+  /** The amounts to write (non-zero), or an error. */
+  result(): Record<string, number> | string {
+    if (!this.goal) return 'No goals yet: add goals: to the Alerts note';
+    const out: Record<string, number> = {};
+    for (const r of this.rows) {
+      const raw = (this.amounts.get(r.account) ?? '').replace(/,/g, '');
+      if (!raw || raw === '-') continue;
+      const v = Number(raw);
+      if (!Number.isFinite(v)) return `${short(r.account)}: not an amount`;
+      if (v > r.free + 0.005) return `${short(r.account)}: only ${money(r.free, true)} is free`;
+      if (-v > (r.aside[this.goal] ?? 0) + 0.005) return `${short(r.account)}: only ${money(r.aside[this.goal] ?? 0, true)} is set aside for ${this.goal}`;
+      if (Math.abs(v) >= 0.005) out[r.account] = v;
+    }
+    if (!Object.keys(out).length) return 'Type an amount for at least one account';
+    return out;
+  }
+
+  render(width: number): string[] {
+    const w = Math.min(width, 96);
+    const inner = w - 4;
+    const lines = [
+      `${this.at === 0 ? fg(C.accent, '▸') : ' '} ${dim('Goal')}  ${this.goals.length ? this.goals.map((g) => (g === this.goal ? inverse(` ${g} `) : dim(` ${g} `))).join('') : fg(C.bad, 'none — add goals: to the Alerts note')}`,
+      '',
+      faint(`  ${pad('Account', 34)}${'free'.padStart(14)}${'set aside'.padStart(14)}${'amount'.padStart(16)}`),
+    ];
+    this.rows.forEach((r, i) => {
+      const sel = this.at === i + 1;
+      const amt = this.amounts.get(r.account) ?? '';
+      const shown = sel ? `${amt}${fg(C.accent, '▏')}` : amt || faint('—');
+      lines.push(`${sel ? fg(C.accent, '▸') : ' '} ${pad(sel ? bold(short(r.account)) : short(r.account), 34)}${money(r.free, true).padStart(14)}${faint(money(r.aside[this.goal] ?? 0, true).padStart(14))}${' '.repeat(Math.max(1, 16 - vis(shown)))}${shown}`);
+    });
+    const res = this.result();
+    if (typeof res !== 'string') {
+      const total = Object.values(res).reduce((s, v) => s + v, 0);
+      lines.push('', `  ${total >= 0 ? 'set aside' : 'take back'} ${bold(money(Math.abs(total), true))} ${dim(`for ${this.goal}`)}`);
+    }
+    if (this.error) lines.push('', fg(C.bad, this.error));
+    lines.push('', faint('↑↓ move · ←→ goal · type an amount (- takes it back) · ↵ review · esc cancel'));
+    return box('SET ASIDE', lines.map((l) => cut(l, inner)), w);
+  }
+
+  key(k: string): KeyResult {
+    this.error = '';
+    const n = this.rows.length + 1;
+    if (k === ESC) return 'close';
+    if (k === UP || k === SHIFT_TAB) { this.at = (this.at - 1 + n) % n; return; }
+    if (k === DOWN || k === TAB) { this.at = (this.at + 1) % n; return; }
+    if (k === LEFT || k === RIGHT) {
+      const i = this.goals.indexOf(this.goal);
+      if (this.goals.length) this.goal = this.goals[(i + (k === LEFT ? -1 : 1) + this.goals.length) % this.goals.length];
+      return;
+    }
+    if (ENTER.includes(k)) {
+      const r = this.result();
+      if (typeof r === 'string') { this.error = r; return; }
+      return 'submit';
+    }
+    if (this.at === 0) return;
+    const acc = this.rows[this.at - 1].account;
+    const cur = this.amounts.get(acc) ?? '';
+    if (BACKSPACE.includes(k)) this.amounts.set(acc, cur.slice(0, -1));
+    else if (k === '\x15') this.amounts.set(acc, '');
+    else if (/^[\d.,-]+$/.test(k)) this.amounts.set(acc, (cur + k).replace(/(?!^)-/g, ''));
     return;
   }
 }

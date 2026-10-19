@@ -16,7 +16,7 @@ const defaultSettings: ISettings = {
   priceDb: 'Scripts/ledger/prices.txt',
   alertsPath: 'Atlas/Finance/Alerts.md',
   dashboardCards: [
-    'hero', 'alerts', 'flow', 'budgets', 'categories', 'cashflow',
+    'hero', 'alerts', 'flow', 'budgets', 'goals', 'categories', 'cashflow',
     'networth', 'investments', 'accounts', 'loans', 'recent',
   ],
 };

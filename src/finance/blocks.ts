@@ -16,6 +16,7 @@ import { buildModel, DEFAULT_CONFIG, FinanceModel, PERIODS, PeriodId, TxRow } fr
 import { FinanceData, parseAlertSource, todayISO } from './service';
 import { renderFinance } from './ui/dashboardView';
 import { eventAlerts } from './events';
+import { goalAlerts, goals } from './goals';
 import { eventNotes, noteExists } from './eventBlocks';
 import { button, el } from './ui/dom';
 
@@ -73,7 +74,7 @@ export class FinanceDashboardBlock extends MarkdownRenderChild {
   private paint(loading?: string): void {
     const { plugin } = this;
     const m = this.data ? model(plugin, this.data, this.period) : undefined;
-    const alerts: FinanceAlert[] = m && this.alertConfig ? [...financeAlerts(m, this.alertConfig, plugin.txCache.parsingErrors.length), ...eventAlerts(plugin.txCache.transactions, eventNotes(plugin.app), noteExists(plugin.app), todayISO())] : [];
+    const alerts: FinanceAlert[] = m && this.alertConfig ? [...financeAlerts(m, this.alertConfig, plugin.txCache.parsingErrors.length), ...goalAlerts(this.data!.valued.balances, this.alertConfig.goals), ...eventAlerts(plugin.txCache.transactions, eventNotes(plugin.app), noteExists(plugin.app), todayISO())] : [];
     if (this.data?.note) alerts.unshift({ level: 'info', source: 'valuation', text: this.data.note });
     const ledgerFile = () => plugin.app.vault.getFileByPath(plugin.settings.ledgerFile);
     renderFinance(this.containerEl, {
@@ -82,6 +83,7 @@ export class FinanceDashboardBlock extends MarkdownRenderChild {
       error: this.error,
       alerts,
       visible: new Set(plugin.settings.dashboardCards as CardId[]),
+      goals: this.data && this.alertConfig ? goals(this.data.valued.balances, this.alertConfig.goals, todayISO()) : [],
     }, {
       period: (id) => { this.period = id; this.paint(); },
       add: () => void plugin.openAddTransaction(),
@@ -125,7 +127,7 @@ export class FinanceAlertsBlock extends MarkdownRenderChild {
       el(now, 'div', 'lg-eyebrow', 'Showing now');
       el(now, 'div', 'lg-muted', 'Valuing your ledger…');
     } else {
-      const alerts = [...financeAlerts(m, cfg, this.plugin.txCache.parsingErrors.length), ...eventAlerts(this.plugin.txCache.transactions, eventNotes(this.plugin.app), noteExists(this.plugin.app), todayISO())].filter((a) => a.source !== 'config');
+      const alerts = [...financeAlerts(m, cfg, this.plugin.txCache.parsingErrors.length), ...goalAlerts(this.data!.valued.balances, cfg.goals), ...eventAlerts(this.plugin.txCache.transactions, eventNotes(this.plugin.app), noteExists(this.plugin.app), todayISO())].filter((a) => a.source !== 'config');
       el(now, 'div', 'lg-eyebrow', `Showing now · ${alerts.length}`);
       if (!alerts.length) el(now, 'div', 'lg-muted', 'Nothing to flag.');
       for (const a of alerts) {

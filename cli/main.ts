@@ -27,9 +27,10 @@ import { deleteBlock, insertTransaction, replaceBlock } from '../src/file-edits'
 import { removeTag } from '../src/transaction-utils';
 import { CardId, Visibility } from './cards';
 import { load, Loaded, today } from './load';
-import { AccountPrompt, BudgetEditor, BudgetPicker, CardsMenu, Confirm, Overlay, TxDetail, TxForm } from './overlays';
+import { AccountPrompt, BudgetEditor, BudgetPicker, CardsMenu, SetAsideOverlay, SetAsideRow, Confirm, Overlay, TxDetail, TxForm } from './overlays';
 import { register, RegisterRow, tagRegister, txKey, under, withParents } from '../src/finance/register';
 import { budgetBlockText, budgetFor, budgetOn, saveBudgets } from '../src/finance/budgets';
+import { goalAlerts, goals, setAsideText, sourceOf } from '../src/finance/goals';
 import { eventAlerts, eventsOn, setEventTag, UNTAGGED, untaggedRegister } from '../src/finance/events';
 import { buildTransactionText, FormContext, initialValues, splitVirtual } from '../src/form-logic';
 import { dealiasAccount } from '../src/account-utils';
@@ -45,7 +46,7 @@ const opt = (name: string) => {
   const i = argv.indexOf(`--${name}`);
   return i >= 0 ? argv[i + 1] : undefined;
 };
-const KEYS = '↑↓ select · ↵ details · a add · e edit · v reviewed · ←→ period · f account · b budget · 1-0 cards · p preset · m menu · r refresh · q quit';
+const KEYS = '↑↓ select · ↵ details · a add · e edit · v reviewed · ←→ period · f account · b budget · s set aside · 1-0 cards · p preset · m menu · r refresh · q quit';
 const REGISTER_KEYS = '↑↓ select · space mark · * mark all · M move to account · T tag event · ↵ details · e edit · v reviewed · ←→ period · f account · b budget · esc back · q quit';
 if (flag('help') || flag('h')) {
   console.log(['usage: finance [--once] [--period month|last-month|3m|ytd|12m|all] [--preset all|overview|spending|wealth|review] [--account ACCOUNT|%TAG[=VALUE]] [--vault PATH]', `keys:  ${KEYS}`].join('\n'));
@@ -100,6 +101,7 @@ function layout(c: P.Ctx, cols: number, rows: number, full: boolean, show: Visib
     alerts: { id: 'alerts', make: (n) => P.alertsBox(c, w, n), min: full ? 12 : 2, max: 12 },
     flow: { id: 'flow', make: () => P.flowBox(c, w) },
     budgets: { id: 'budgets', make: () => P.budgetsBox(c, w) },
+    goals: { id: 'goals', make: () => P.goalsBox(c, w) },
     categories: { id: 'categories', make: (n) => P.categoriesBox(c, w, n), min: full ? 10 : 3, max: 12 },
     recent: { id: 'recent', make: (n) => (c.register ? P.registerBox(c, w, n, focus) : P.recentBox(c, w, n, focus)), min: full ? 16 : 3, max: 40 },
     cashflow: { id: 'cashflow', make: (h) => P.cashflowBox(c, w, h), min: full ? 8 : 4, max: 12 },
@@ -110,9 +112,9 @@ function layout(c: P.Ctx, cols: number, rows: number, full: boolean, show: Visib
   });
   const pick = (w: number, ids: CardId[]) => { const all = parts(w); return ids.filter((id) => show.has(id)).map((id) => all[id]); };
 
-  const LEFT: CardId[] = ['hero', 'alerts', 'flow', 'budgets', 'recent', 'categories'];
+  const LEFT: CardId[] = ['hero', 'alerts', 'flow', 'budgets', 'goals', 'recent', 'categories'];
   const RIGHT: CardId[] = ['cashflow', 'networth', 'investments', 'accounts', 'loans'];
-  const ONE: CardId[] = ['hero', 'alerts', 'flow', 'budgets', 'recent', 'categories', 'cashflow', 'networth', 'investments', 'accounts', 'loans'];
+  const ONE: CardId[] = ['hero', 'alerts', 'flow', 'budgets', 'goals', 'recent', 'categories', 'cashflow', 'networth', 'investments', 'accounts', 'loans'];
 
   if (W >= 150 && LEFT.some((id) => show.has(id)) && RIGHT.some((id) => show.has(id))) {
     const lw = Math.floor(W * 0.55);
@@ -190,7 +192,8 @@ class App {
     const m = this.model();
     if (!m || !this.data) return undefined;
     const names = this.data.noteNames;
-    const alerts = [...financeAlerts(m, this.data.alerts, this.data.cache.parsingErrors.length), ...eventAlerts(this.data.cache.transactions, this.data.events, (n) => names.has(n.split('/').pop()!), today())];
+    const goalList = goals(this.data.valued.balances, this.data.alerts.goals, today());
+    const alerts = [...financeAlerts(m, this.data.alerts, this.data.cache.parsingErrors.length), ...goalAlerts(this.data.valued.balances, this.data.alerts.goals), ...eventAlerts(this.data.cache.transactions, this.data.events, (n) => names.has(n.split('/').pop()!), today())];
     if (this.data.note) alerts.unshift({ level: 'info', source: 'valuation', text: this.data.note });
     const reg = !this.filter ? undefined
       : this.filter === UNTAGGED ? untaggedRegister(this.data.cache.transactions, this.data.events, today(), DEFAULT_CONFIG.reviewTag)
@@ -199,7 +202,7 @@ class App {
     const rows = reg ? reg.rows : this.rows(m);
     this.selected = Math.max(0, Math.min(this.selected, rows.length - 1));
     const budget = this.budget && this.budget === this.filter ? { account: this.budget, limit: budgetFor(this.data.budgets, this.budget, m.period.from, m.period.to) } : undefined;
-    return { m, alerts, rows, selected: this.selected, register: reg, marked: this.marked, budget };
+    return { m, alerts, rows, selected: this.selected, register: reg, marked: this.marked, budget, goals: goalList };
   }
 
   draw(): void {
@@ -493,6 +496,34 @@ class App {
     };
   }
 
+  /** Set money aside for a savings goal from the liquid accounts (never more than is free). */
+  private openSetAside(): void {
+    const d = this.data;
+    if (!d) return;
+    const names = d.alerts.goals.map((g) => g.name);
+    const bal = d.valued.balances;
+    const investments = Object.values(DEFAULT_CONFIG.investments).flat();
+    const isGoal = (a: string) => names.some((g) => sourceOf(a, g) !== undefined);
+    const rows: SetAsideRow[] = Object.keys(bal)
+      .filter((a) => DEFAULT_CONFIG.liquid.some((p) => a === p || a.startsWith(`${p}:`)))
+      .filter((a) => !isGoal(a) && !investments.some((p) => a === p || a.startsWith(`${p}:`)))
+      .map((account) => ({ account, free: bal[account] ?? 0, aside: Object.fromEntries(names.map((g) => [g, bal[`${account}:${g}`] ?? 0])) }))
+      .filter((r) => Math.abs(r.free) >= 1 || Object.values(r.aside).some((v) => Math.abs(v) >= 0.005))
+      .sort((a, b) => b.free - a.free);
+    const o = new SetAsideOverlay(names, rows);
+    const submit = () => {
+      const r = o.result();
+      if (typeof r === 'string') return;
+      const day = today();
+      const text = setAsideText(day, o.goal, r);
+      this.overlay = {
+        o: new Confirm('SET ASIDE', ['This goes into the ledger file:', '', ...text.split('\n').map((l) => dim(l))]),
+        onSubmit: () => this.edit((s) => insertTransaction(s, text, day), `set aside for ${o.goal}`),
+      };
+    };
+    this.overlay = { o, onSubmit: submit };
+  }
+
   private shiftPeriod(d: 1 | -1): void {
     const i = PERIODS.findIndex((p) => p.id === this.period);
     this.period = PERIODS[(i + d + PERIODS.length) % PERIODS.length].id;
@@ -534,6 +565,7 @@ class App {
     else if (k === '*') this.toggleAll();
     else if (k === 'M') this.pickMove();
     else if (k === 'T') this.pickEventTag();
+    else if (k === 's') this.openSetAside();
     else if (k === '\x1b') {
       if (this.marked.size) this.marked.clear();
       else if (this.filter) { this.filter = this.budget = undefined; this.selected = 0; }

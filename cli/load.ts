@@ -61,7 +61,7 @@ export function readAlerts(vault: string, s: ISettings): AlertConfig {
     const block = readFileSync(join(vault, s.alertsPath), 'utf8').match(/```ledger-alerts\n([\s\S]*?)\n```/);
     return parseAlertConfig(block ? parseYaml(block[1]) : undefined);
   } catch (e) {
-    return { builtin: {}, rules: [], errors: [`${s.alertsPath}: ${(e as Error).message.split('\n')[0]}`] };
+    return { builtin: {}, rules: [], goals: [], errors: [`${s.alertsPath}: ${(e as Error).message.split('\n')[0]}`] };
   }
 }
 

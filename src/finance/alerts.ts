@@ -25,6 +25,7 @@
  */
 
 import { EnhancedTransaction, getPostings } from '../parser';
+import { GoalConfig, parseGoals } from './goals';
 import { Expr, Fields, Level, message, parseCondition, RuleError, test } from './condition';
 import { FinanceModel } from './model';
 
@@ -59,6 +60,8 @@ export const BUILTIN_DEFAULTS: Record<string, Record<string, unknown>> = {
 export interface AlertConfig {
   builtin: Record<string, Record<string, unknown> | false>;
   rules: FinanceRule[];
+  /** Savings goals (goals.ts), also from this note. */
+  goals: GoalConfig[];
   errors: string[];
 }
 
@@ -75,7 +78,7 @@ export function parseRule(raw: unknown, i: number): FinanceRule {
 }
 
 export function parseAlertConfig(raw: unknown): AlertConfig {
-  const cfg: AlertConfig = { builtin: {}, rules: [], errors: [] };
+  const cfg: AlertConfig = { builtin: {}, rules: [], goals: [], errors: [] };
   if (!raw || typeof raw !== 'object') return cfg;
   const o = raw as Record<string, unknown>;
   for (const [id, v] of Object.entries((o['builtin'] ?? {}) as Record<string, unknown>)) {
@@ -86,6 +89,7 @@ export function parseAlertConfig(raw: unknown): AlertConfig {
   const rules = o['rules'];
   if (Array.isArray(rules)) rules.forEach((r, i) => { try { cfg.rules.push(parseRule(r, i)); } catch (e) { cfg.errors.push((e as Error).message); } });
   else if (rules !== undefined && rules !== null) cfg.errors.push('rules: must be a list');
+  cfg.goals = parseGoals(o['goals'], cfg.errors);
   return cfg;
 }
 

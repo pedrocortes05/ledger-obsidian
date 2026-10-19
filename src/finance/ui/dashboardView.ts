@@ -6,6 +6,7 @@
  */
 
 import { FinanceAlert } from '../alerts';
+import type { Goal } from '../goals';
 import { CardId, presetOf, PRESETS } from '../cards';
 import { FinanceModel, PERIODS, PeriodId, TxRow } from '../model';
 import { button, el, ring, section, segmented, shape, spark, svg } from './dom';
@@ -27,6 +28,8 @@ export interface FinanceInput {
   error?: string;
   alerts: FinanceAlert[];
   visible: Set<CardId>;
+  /** Savings goals (from the Alerts note) with what's set aside. */
+  goals?: Goal[];
 }
 
 // ------------------------------------------------------------------ format
@@ -111,6 +114,27 @@ function flowCard(root: HTMLElement, m: FinanceModel) {
   tile('Income', money(m.income), 'is-income', m.operatingIncome !== m.income ? `${money(m.operatingIncome)} operating` : '');
   tile('Spent', money(m.expenses), 'is-spent', m.burn ? `${Math.round((m.expenses / (m.burn * usualMonths(m))) * 100)}% of usual${m.period.id === 'month' ? ' pace' : ''}` : '');
   tile('Saved', money(m.saved), m.saved >= 0 ? 'is-saved' : 'is-spent', m.savingsRate !== undefined ? `${Math.round(m.savingsRate * 100)}% rate` : '');
+}
+
+function goalsCard(root: HTMLElement, goals: Goal[]) {
+  if (!goals.length) return;
+  const s = section(root, 'Savings goals');
+  const card = el(s, 'div', 'lg-card');
+  for (const g of goals) {
+    const row = el(card, 'div', 'lg-goal');
+    const head = el(row, 'div', 'lg-goal-head');
+    el(head, 'span', 'lg-budget-name', g.name);
+    el(head, 'span', 'lg-budget-value', g.target ? `${money(g.saved)} / ${money(g.target)} · ${Math.round((g.pct ?? 0) * 100)}%` : `${money(g.saved)} set aside`);
+    if (g.target) {
+      const track = el(row, 'span', 'lg-track lg-goal-track');
+      el(track, 'span', 'lg-fill lg-goal-fill').style.width = `${Math.min(100, (g.pct ?? 0) * 100)}%`;
+    }
+    const sub = [
+      g.parts.map((p) => `${p.account.split(':').slice(-2).join(':')} ${money(p.amount)}`).join(' · '),
+      g.target ? (g.by ? `${money(g.perMonth ?? 0)}/month to ${g.by}` : `${money(g.left ?? 0)} to go`) : '',
+    ].filter(Boolean).join(' — ');
+    if (sub) el(row, 'div', 'lg-muted lg-small', sub);
+  }
 }
 
 function budgetsCard(root: HTMLElement, m: FinanceModel) {
@@ -292,6 +316,7 @@ export function renderFinance(root: HTMLElement, input: FinanceInput, a: Finance
   const left = el(cols, 'div', 'lg-col');
   const right = el(cols, 'div', 'lg-col');
   if (on('budgets')) budgetsCard(left, m);
+  if (on('goals')) goalsCard(left, input.goals ?? []);
   if (on('categories')) categoriesCard(left, m);
   if (on('recent')) recentCard(left, m, a);
   if (on('cashflow')) cashflowCard(right, m);
