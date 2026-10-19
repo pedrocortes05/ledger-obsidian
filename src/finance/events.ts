@@ -105,11 +105,12 @@ export interface EventTotal {
   last: string;
 }
 
-/** What each tagged event received and spent (dollars), newest first. */
-export function eventTotals(transactions: EnhancedTransaction[], notes: EventNote[], reviewTag = 'unreviewed'): EventTotal[] {
+/** What each tagged event received and spent (dollars), newest first; only transactions in the period, when given. */
+export function eventTotals(transactions: EnhancedTransaction[], notes: EventNote[], reviewTag = 'unreviewed', period = { from: '0000-01-01', to: '9999-12-31' }): EventTotal[] {
   const byName = new Map(notes.map((n) => [n.name, n]));
-  return [...eventUsage(transactions).keys()].map((name) => {
-    const r = tagRegister(transactions, `%${EVENT_KEY}=[[${name}]]`, { from: '0000-01-01', to: '9999-12-31' }, reviewTag)!;
+  const inPeriod = transactions.filter((tx) => tx.value.dateISO >= period.from && tx.value.dateISO < period.to);
+  return [...eventUsage(inPeriod).keys()].map((name) => {
+    const r = tagRegister(inPeriod, `%${EVENT_KEY}=[[${name}]]`, period, reviewTag)!;
     const usd = r.totals?.['$'] ?? { received: 0, spent: 0 };
     const dates = r.rows.map((x) => x.date).sort();
     return { name, note: byName.get(name), received: usd.received, spent: usd.spent, count: r.rows.length, first: dates[0] ?? '', last: dates[dates.length - 1] ?? '' };

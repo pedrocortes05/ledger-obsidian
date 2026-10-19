@@ -1698,3 +1698,16 @@ body .lg-form .ledger-button-group button { border-radius: 999px; border: 0; }
 .lg-goal-head { display: flex; justify-content: space-between; gap: 12px; }
 .lg-goal-track { background: color-mix(in srgb, var(--lg-income) 16%, transparent); }
 .lg-goal-fill { background: var(--lg-income); }
+
+/* Ledger view: alerts strip, goal rows, events */
+.ledger-alerts-strip { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 12px; }
+.ledger-alert-chip { display: inline-flex; align-items: center; gap: 6px; max-width: min(100%, 420px); height: auto; padding: 3px 10px; border-radius: 999px; font-size: 12px; white-space: nowrap; text-align: left; cursor: pointer; background: var(--background-modifier-hover); color: var(--text-normal); box-shadow: none; }
+.ledger-alert-chip .ledger-alert-icon { font-weight: 700; }
+.ledger-alert-chip.is-bad .ledger-alert-icon { color: var(--text-error); }
+.ledger-alert-chip.is-warn .ledger-alert-icon { color: var(--color-orange); }
+.ledger-alert-chip.is-info .ledger-alert-icon { color: var(--text-muted); }
+.lg-ledger h3 { margin: 18px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
+.lg-ledger tr.ledger-subrow td:first-child { padding-left: 1.5rem; }
+.lg-ledger .ledger-event-open { font-size: 11px; cursor: pointer; margin-left: 4px; }
+.ledger-alert-chip .ledger-alert-text { overflow: hidden; text-overflow: ellipsis; }
+.ledger-alert-chip.is-more { color: var(--text-muted); }

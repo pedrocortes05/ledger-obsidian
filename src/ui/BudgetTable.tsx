@@ -1,10 +1,11 @@
 import { makeBudgetRows, PostingPredicate } from '../balance-utils';
 import { TransactionCache } from '../parser';
+import { GoalsSection, LedgerExtras, MonthlyBudgets } from './LedgerExtras';
 import { formatSigned } from './Charts';
 import React from 'react';
 import styled from 'styled-components';
 
-const Styles = styled.div`
+export const TableStyles = styled.div`
   overflow-x: auto;
 
   table {
@@ -44,8 +45,11 @@ const Styles = styled.div`
 `;
 
 /**
- * BudgetTable summarizes every virtual account, e.g. (Budget:Boston): what
- * was added and spent in the selected range and what remains at its end.
+ * BudgetTable: the monthly budgets and savings goals (with the finance
+ * dashboard's logic, when it is available), then every envelope — a virtual
+ * account such as (Budget:Boston): what was added and spent in the range and
+ * what remains at its end. Real accounts that only appear in virtual
+ * postings (a goal's [Assets:Savings] earmarks) aren't envelopes.
  */
 export const BudgetTable: React.FC<{
   txCache: TransactionCache;
@@ -53,30 +57,46 @@ export const BudgetTable: React.FC<{
   endISO: string;
   include?: PostingPredicate;
   onSelectAccount: (account: string) => void;
+  extras?: LedgerExtras;
 }> = (props): JSX.Element => {
+  const envelopes = React.useMemo(
+    () => props.txCache.virtualAccounts.filter((a) => !/^(Assets|Liabilities|Equity|Income|Expenses)(:|$)/.test(a)),
+    [props.txCache],
+  );
   const rows = React.useMemo(
     () =>
       makeBudgetRows(
         props.txCache.transactions,
-        props.txCache.virtualAccounts,
+        envelopes,
         props.startISO,
         props.endISO,
         props.include,
       ),
-    [props.txCache, props.startISO, props.endISO, props.include],
+    [props.txCache, envelopes, props.startISO, props.endISO, props.include],
   );
 
+  const extras = props.extras && (
+    <>
+      <MonthlyBudgets transactions={props.txCache.transactions} budgets={props.extras.budgets} startISO={props.startISO} endISO={props.endISO} onSelectAccount={props.onSelectAccount} />
+      <GoalsSection goals={props.extras.goals} onSelectAccount={props.onSelectAccount} />
+    </>
+  );
   if (rows.length === 0) {
     return (
-      <p>
-        No budget accounts found. Budget lines are virtual postings such as{' '}
-        <code>(Budget:Trip) -$50</code>.
-      </p>
+      <TableStyles>
+        {extras}
+        <p className="ledger-muted">
+          No envelopes. An envelope is a virtual account such as{' '}
+          <code>(Budget:Trip) -$50</code>.
+        </p>
+      </TableStyles>
     );
   }
 
   return (
-    <Styles>
+    <TableStyles>
+      {extras}
+      {props.extras && <h3>Envelopes</h3>}
       <table>
         <thead>
           <tr>
@@ -112,6 +132,6 @@ export const BudgetTable: React.FC<{
           ))}
         </tbody>
       </table>
-    </Styles>
+    </TableStyles>
   );
 };

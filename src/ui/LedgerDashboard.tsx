@@ -26,7 +26,10 @@ import {
   filterTransactions,
 } from '../transaction-utils';
 import { AccountsList } from './AccountsList';
-import { BudgetTable } from './BudgetTable';
+import { BudgetTable, TableStyles } from './BudgetTable';
+import { AlertsStrip, EventsTab, LedgerExtras } from './LedgerExtras';
+import type { FinanceAlert } from '../finance/alerts';
+import { EVENT_KEY } from '../finance/events';
 import { AccountChart, NetWorthChart } from './Charts';
 import { DateRangeSelector } from './DateRangeSelector';
 import { MetadataFilterBar } from './MetadataFilterBar';
@@ -105,7 +108,7 @@ const Layout = styled.div`
   }
 `;
 
-type Tab = 'overview' | 'budgets' | 'groups' | 'unreviewed' | 'accounts';
+type Tab = 'overview' | 'budgets' | 'groups' | 'events' | 'unreviewed' | 'accounts';
 
 interface DashboardState {
   preset: DatePreset;
@@ -326,6 +329,8 @@ interface DashboardProps {
   settings: ISettings;
   txCache: TransactionCache;
   updater: LedgerModifier;
+  /** The finance dashboard's alerts, budgets, goals and event notes (default ledger file, desktop). */
+  extras?: LedgerExtras;
 }
 
 export const LedgerDashboard: React.FC<DashboardProps> = (
@@ -432,7 +437,21 @@ const TabContent: React.FC<{
           endISO={state.endISO}
           include={state.include}
           onSelectAccount={(account) => state.setSelectedAccounts([account])}
+          extras={props.extras}
         />
+      );
+    case 'events':
+      return (
+        <TableStyles>
+          <EventsTab
+            transactions={props.txCache.transactions}
+            notes={props.extras?.notes ?? []}
+            startISO={state.startISO}
+            endISO={state.endISO}
+            onSelect={(name) => { state.setFilter({ key: EVENT_KEY, value: `[[${name}]]` }); state.setTab('overview'); }}
+            openNote={(name) => props.extras?.openNote(name)}
+          />
+        </TableStyles>
       );
     case 'groups':
       return <GroupsTab state={state} props={props} />;
@@ -483,6 +502,18 @@ const TabContent: React.FC<{
           />
         </>
       );
+  }
+};
+
+/** Where an alert's fix lives: the tab or account it's about. False when it has nowhere to go. */
+const openAlert = (a: FinanceAlert, state: DashboardState): boolean => {
+  switch (a.source) {
+    case 'unreviewed': state.setTab('unreviewed'); return true;
+    case 'unknown': state.setSelectedAccounts(['Expenses:Unknown']); return true;
+    case 'budget': case 'goals': state.setTab('budgets'); return true;
+    case 'events': state.setTab('events'); return true;
+    case 'loans': state.setSelectedAccounts(['Assets:Loans']); return true;
+    default: return false;
   }
 };
 
@@ -560,12 +591,14 @@ const DesktopDashboard: React.FC<DashboardProps & { state: DashboardState }> = (
             <SelectedAccounts state={state} props={props} mobile={false} />
           ) : (
             <>
+              {props.extras && <AlertsStrip alerts={props.extras.alerts} open={(a) => openAlert(a, state)} />}
               <Tabs
                 state={state}
                 tabs={[
                   ['overview', 'Overview'],
                   ['budgets', 'Budgets'],
                   ['groups', 'By tag'],
+                  ['events', 'Events'],
                   ['unreviewed', 'Unreviewed'],
                 ]}
               />
@@ -615,6 +648,7 @@ const MobileDashboard: React.FC<DashboardProps & { state: DashboardState }> = (
         <SelectedAccounts state={state} props={props} mobile />
       ) : (
         <>
+          {props.extras && <AlertsStrip alerts={props.extras.alerts} open={(a) => openAlert(a, state)} />}
           <Tabs
             state={state}
             tabs={[
@@ -622,6 +656,7 @@ const MobileDashboard: React.FC<DashboardProps & { state: DashboardState }> = (
               ['accounts', 'Accounts'],
               ['budgets', 'Budgets'],
               ['groups', 'By tag'],
+              ['events', 'Events'],
               ['unreviewed', 'Unreviewed'],
             ]}
           />

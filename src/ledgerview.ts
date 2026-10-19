@@ -3,6 +3,13 @@ import type LedgerPlugin from './main';
 import { TransactionCache } from './parser';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { LedgerDashboard } from './ui/LedgerDashboard';
+import type { LedgerExtras } from './ui/LedgerExtras';
+import { financeAlerts } from './finance/alerts';
+import { eventAlerts } from './finance/events';
+import { eventNotes, noteExists } from './finance/eventBlocks';
+import { goalAlerts, goals } from './finance/goals';
+import { buildModel, DEFAULT_CONFIG } from './finance/model';
+import { todayISO } from './finance/service';
 import {
   debounce,
   FileView,
@@ -23,6 +30,8 @@ export class LedgerView extends FileView {
   private readonly plugin: LedgerPlugin;
   private txCache: TransactionCache | null = null;
   private updateInterface: LedgerModifier | null = null;
+  /** The finance dashboard's alerts, budgets, goals and events, for the default ledger file. */
+  private extras?: LedgerExtras;
 
   private readonly reparse = debounce(
     async () => {
@@ -74,6 +83,8 @@ export class LedgerView extends FileView {
 
   public async onOpen(): Promise<void> {
     this.plugin.registerTxCacheSubscription(this.handleTxCacheUpdate);
+    this.register(this.plugin.finance.subscribe(() => void this.loadExtras()));
+    void this.loadExtras();
     // Other .ledger files are not watched by the plugin, so watch the open one.
     this.registerEvent(
       this.app.vault.on('modify', (file: TAbstractFile) => {
@@ -137,6 +148,7 @@ export class LedgerView extends FileView {
             settings: this.plugin.settings,
             txCache: this.txCache,
             updater: this.updateInterface,
+            extras: this.file && this.isDefaultFile(this.file) ? this.extras : undefined,
           }),
         ),
         this.contentEl,
@@ -158,6 +170,35 @@ export class LedgerView extends FileView {
           ? `${error.name}: ${error.message}\n${error.stack ?? ''}`
           : String(error),
     });
+  }
+
+  /** What the finance dashboard knows, computed the same way; the view works without it. */
+  private async loadExtras(): Promise<void> {
+    try {
+      const [data, cfg] = await Promise.all([this.plugin.finance.load(), this.plugin.finance.alertConfig()]);
+      const today = todayISO();
+      const txs = this.plugin.txCache.transactions;
+      const m = buildModel(data.valued, txs, data.budgets, DEFAULT_CONFIG, today, 'month');
+      const notes = eventNotes(this.app);
+      const alerts = [
+        ...financeAlerts(m, cfg, this.plugin.txCache.parsingErrors.length),
+        ...goalAlerts(data.valued.balances, cfg.goals),
+        ...eventAlerts(txs, notes, noteExists(this.app), today),
+      ].filter((a) => a.source !== 'config');
+      this.extras = {
+        alerts,
+        budgets: data.budgets,
+        goals: goals(data.valued.balances, cfg.goals, today),
+        notes,
+        openNote: (name) => {
+          const f = this.app.metadataCache.getFirstLinkpathDest(name, '');
+          if (f) void this.app.workspace.getLeaf('tab').openFile(f);
+        },
+      };
+      this.redraw();
+    } catch (e) {
+      console.error('ledger: finance extras for the ledger view failed', e);
+    }
   }
 
   private isDefaultFile(file: TFile): boolean {
