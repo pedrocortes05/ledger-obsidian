@@ -34,6 +34,8 @@ export const compact = (n: number): string => {
   return money(n);
 };
 const pct = (x: number) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(1)}%`;
+/** Share/coin quantity: whole numbers bare, fractions up to 4 places. */
+const qty = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 4 });
 export const short = (a: string) => a.split(':').slice(-1)[0];
 const leaf2 = (a: string) => a.split(':').slice(-2).join(':');
 
@@ -213,6 +215,14 @@ export function investmentsBox(c: Ctx, w: number): string[] {
     const g = h.basis ? fg(gain >= 0 ? C.income : C.bad, `${pct(gain / h.basis)} ${compact(gain)}`) : '';
     return spread(`${fg(PALETTE[i % PALETTE.length], '●')} ${pad(h.group, 8)} ${padStart(bold(compact(h.market)), 9)} ${faint(`${Math.round((h.market / total) * 100)}%`)}`, g, inner);
   })];
+  // Per ticker, across brokers (held at two, it is still one row).
+  const ps = c.m.positions;
+  if (ps.length) lines.push(faint('─'.repeat(inner)));
+  for (const p of ps) {
+    const gain = p.market - p.basis;
+    const g = p.basis ? fg(gain >= 0 ? C.income : C.bad, `${pct(gain / p.basis)} ${compact(gain)}`) : '';
+    lines.push(spread(`  ${pad(p.commodity, 8)} ${padStart(compact(p.market), 9)} ${faint(padStart(`${Math.round((p.market / total) * 100)}%`, 4))}  ${faint(qty(p.qty))}`, g, inner));
+  }
   return box('INVESTMENTS', lines, w);
 }
 

@@ -27,6 +27,14 @@ export interface HistoryPoint {
   invested: number;
 }
 
+/** One commodity (ticker) held across all investment accounts. */
+export interface Position {
+  commodity: string;
+  qty: number;
+  market: number;
+  basis: number;
+}
+
 export interface MonthTotal {
   month: string; // YYYY-MM
   account: string;
@@ -40,6 +48,8 @@ export interface Valued {
   market: Record<string, number>;
   /** Cost basis of those holdings per investment group (ledger -B). */
   basis: Record<string, number>;
+  /** The same holdings per commodity, largest first (absent without ledger-cli). */
+  positions?: Position[];
   /** Income/Expenses per account per month, converted like `ledger bal -X $`. */
   months: MonthTotal[];
   /** Income/Expenses per account over all time. */
@@ -100,16 +110,45 @@ export function monthEnds(today: string, months: number): string[] {
 }
 
 /** Holdings only: cash in a brokerage account is liquid, as in dashboard.py. */
-export const HOLDINGS_LIMIT = ['--limit', 'commodity != "$" and commodity != "USD" and commodity != "EUR" and commodity != "MXN"'];
+const CASH = ['$', 'USD', 'EUR', 'MXN'];
+export const HOLDINGS_LIMIT = ['--limit', CASH.map((c) => `commodity != "${c}"`).join(' and ')];
+
+/**
+ * Per-commodity holdings, as build_portfolio() in dashboard.py: quantities
+ * summed from the raw posting amounts (-X only converts display_amount), then
+ * market (-V) and cost basis (-B) of each commodity still held.
+ */
+async function positions(run: Runner, accounts: string[]): Promise<Position[]> {
+  const out = await run(['reg', ...accounts, ...HOLDINGS_LIMIT, '-F', `%(commodity(amount))\t%(quantity(amount))${RS}`]);
+  const qty: Record<string, number> = {};
+  for (const r of records(out)) {
+    const [commodity, q] = r.split('\t');
+    const n = Number(q);
+    // The limit can still let a priced posting's $ side through; drop cash here too.
+    if (!commodity || CASH.includes(commodity) || !Number.isFinite(n)) continue;
+    qty[commodity] = (qty[commodity] ?? 0) + n;
+  }
+  const held = Object.entries(qty).filter(([, q]) => Math.abs(q) > 1e-9);
+  const result = await Promise.all(held.map(async ([commodity, q]) => {
+    const only = ['--limit', `commodity == "${commodity}"`, '--depth', '1'];
+    const [market, basis] = await Promise.all([
+      balances(run, accounts, ['-V', ...only], false),
+      balances(run, accounts, ['-B', ...only], false),
+    ]);
+    return { commodity, qty: Math.round(q * 1e8) / 1e8, market: sum(market), basis: sum(basis) };
+  }));
+  return result.sort((a, b) => b.market - a.market);
+}
 
 export async function valuate(run: Runner, groups: Record<string, string[]>, today: string, historyMonths = 18, flowMonths = 25): Promise<Valued> {
   const investmentAccounts = Object.values(groups).flat();
-  const [bal, market, basis, allTime, reg]: [Record<string, number>, Record<string, number>, Record<string, number>, Record<string, number>, string] = await Promise.all([
+  const [bal, market, basis, allTime, reg, held]: [Record<string, number>, Record<string, number>, Record<string, number>, Record<string, number>, string, Position[]] = await Promise.all([
     balances(run, ['Assets', 'Liabilities'], ['-V']),
     investmentAccounts.length ? balances(run, investmentAccounts, ['-V', ...HOLDINGS_LIMIT]) : Promise.resolve({}),
     Promise.resolve({}), // basis is per group, below
     balances(run, ['Income', 'Expenses']),
     run(['reg', 'Income', 'Expenses', '-F', `%(format_date(date,"%Y-%m-%d"))\t%(payee)\t%(account)\t%(scrub(display_amount))${RS}`]),
+    investmentAccounts.length ? positions(run, investmentAccounts) : Promise.resolve([]),
   ]);
 
   const postings: FlowPosting[] = [];
@@ -156,7 +195,7 @@ export async function valuate(run: Runner, groups: Record<string, string[]>, tod
     }));
     history.push(...part);
   }
-  return { balances: bal, market, basis, months, allTime, postings, history, source: 'ledger' };
+  return { balances: bal, market, basis, positions: held, months, allTime, postings, history, source: 'ledger' };
 }
 
 /**

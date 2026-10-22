@@ -1506,6 +1506,9 @@ body {
 .lg-holding-value { font-weight: 700; }
 .lg-holding-gain { font-size: 12px; min-width: 120px; text-align: right; }
 .lg-holding-gain.is-up { color: var(--lg-income); } .lg-holding-gain.is-down { color: var(--lg-bad); }
+.lg-positions-sep { border-top: 1px solid var(--lg-line); margin: 2px 0; }
+.lg-position { grid-template-columns: 56px 1fr auto auto; font-size: 12px; }
+.lg-position-qty { color: var(--text-muted); font-variant-numeric: tabular-nums; text-align: right; }
 .lg-c0 { background: #3da9ff; } .lg-c1 { background: #bf5af2; } .lg-c2 { background: #ffd60a; }
 .lg-c3 { background: #2ee59d; } .lg-c4 { background: #ff7a1a; } .lg-c5 { background: #ff6482; }
 

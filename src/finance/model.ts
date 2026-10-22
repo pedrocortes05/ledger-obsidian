@@ -12,7 +12,7 @@
 import { EnhancedTransaction, getPostings } from '../parser';
 import { hasTag } from '../transaction-utils';
 import { budgetOn, BudgetBlock, budgetsIn, budgetStart } from './budgets';
-import { FlowPosting, HistoryPoint, Valued } from './valuation';
+import { FlowPosting, HistoryPoint, Position, Valued } from './valuation';
 
 export interface FinanceConfig {
   /** Investment groups → accounts (market value, cost basis, allocation). */
@@ -126,6 +126,8 @@ export interface FinanceModel {
   cashflow: MonthFlow[];
   history: HistoryPoint[];
   holdings: Holding[];
+  /** Per-commodity holdings across every investment group, largest first. */
+  positions: Position[];
   loans: Loan[];
   accounts: { account: string; amount: number }[];
   recent: TxRow[];
@@ -285,7 +287,7 @@ export function buildModel(
     burn, runway: burn > 0 ? liquid / burn : undefined,
     period, income, operatingIncome: income - investmentIncome, expenses,
     saved: income - expenses, savingsRate: income > 0 ? (income - expenses) / income : undefined,
-    categories, budgets: budgetLines, periodBudgets, cashflow, history, holdings, loans, accounts,
+    categories, budgets: budgetLines, periodBudgets, cashflow, history, holdings, positions: valued.positions ?? [], loans, accounts,
     recent, unreviewed, topExpenses, postings: posts, transactions,
   };
 }

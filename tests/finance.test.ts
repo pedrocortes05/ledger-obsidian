@@ -1,6 +1,6 @@
 import { parseBudgets, budgetOn } from '../src/finance/budgets';
 import { buildModel, DEFAULT_CONFIG, periodOf } from '../src/finance/model';
-import { dollars, monthEnds, Valued } from '../src/finance/valuation';
+import { dollars, monthEnds, valuate, Valued } from '../src/finance/valuation';
 
 describe('dollars', () => {
   test('reads the $ part of ledger amounts', () => {
@@ -95,5 +95,35 @@ describe('model', () => {
     const month = buildModel(valued, [], budgets, DEFAULT_CONFIG, '2026-10-10', 'month');
     expect(month.periodBudgets[0].elapsed).toBeCloseTo(10 / 31);
     expect(month.periodBudgets[0].pace).toBeCloseTo(month.budgets[0].pace);
+  });
+});
+
+describe('positions', () => {
+  const RS = '\x1e';
+  // Answers only the per-commodity queries; every other query is empty.
+  const run = async (args: string[]): Promise<string> => {
+    const limit = args[args.indexOf('--limit') + 1] ?? '';
+    if (args[0] === 'reg' && args.includes('%(commodity(amount))\t%(quantity(amount))' + RS)) {
+      // MSFT bought at two brokers, KO sold out, plus a $ side the limit let through.
+      return ['MSFT\t8', 'MSFT\t5', 'KO\t2', 'KO\t-2', '$\t500', 'SPY\t12'].join(RS) + RS;
+    }
+    const m = /commodity == "(\w+)"/.exec(limit);
+    if (args[0] === 'bal' && m) {
+      const table: Record<string, [number, number]> = { MSFT: [52000, 45000], SPY: [90000, 91000] };
+      const [market, basis] = table[m[1]];
+      return `Assets\t$${args.includes('-V') ? market : basis}${RS}`;
+    }
+    return '';
+  };
+  const groups = { Alpha: ['Assets:Banking:Alpha:USA'], Beta: ['Assets:Banking:Beta'] };
+
+  test('one row per ticker across brokers, sold-out and cash dropped, largest first', async () => {
+    const v = await valuate(run, groups, '2026-10-22', 1, 1);
+    expect(v.positions).toEqual([
+      { commodity: 'SPY', qty: 12, market: 90000, basis: 91000 },
+      { commodity: 'MSFT', qty: 13, market: 52000, basis: 45000 },
+    ]);
+    const m = buildModel(v, [], [], { ...DEFAULT_CONFIG, investments: groups }, '2026-10-22');
+    expect(m.positions.map((p) => p.commodity)).toEqual(['SPY', 'MSFT']);
   });
 });

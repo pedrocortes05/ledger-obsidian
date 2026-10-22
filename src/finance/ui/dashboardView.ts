@@ -241,6 +241,16 @@ function investmentsCard(root: HTMLElement, m: FinanceModel) {
     const g = h.basis ? (h.market - h.basis) / h.basis : 0;
     el(row, 'span', `lg-holding-gain ${g >= 0 ? 'is-up' : 'is-down'}`, h.basis ? `${pct(g)} · ${money(h.market - h.basis)}` : '');
   });
+  // Per ticker, across brokers (held at two, it is still one row).
+  if (m.positions.length) el(card, 'div', 'lg-positions-sep');
+  m.positions.forEach((p) => {
+    const row = el(card, 'div', 'lg-holding lg-position');
+    el(row, 'span', 'lg-position-qty', p.qty.toLocaleString('en-US', { maximumFractionDigits: 4 }));
+    el(row, 'span', 'lg-holding-name', p.commodity);
+    el(row, 'span', 'lg-holding-value', money(p.market));
+    const g = p.basis ? (p.market - p.basis) / p.basis : 0;
+    el(row, 'span', `lg-holding-gain ${g >= 0 ? 'is-up' : 'is-down'}`, p.basis ? `${pct(g)} · ${money(p.market - p.basis)}` : '');
+  });
 }
 
 function accountsCard(root: HTMLElement, m: FinanceModel) {
