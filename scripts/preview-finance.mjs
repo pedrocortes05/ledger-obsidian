@@ -1,6 +1,6 @@
 // Finance dashboard preview from the real vault, rendered in headless Firefox.
 // usage: node scripts/preview-finance.mjs <out.png> [width] [period] [cards preset] [alerts]
-//   alerts: render the ```ledger-alerts``` block instead of the dashboard
+//   alerts: render the ```ledger-alerts``` block instead of the dashboard; investments: the Investments tab
 import esbuild from 'esbuild';
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync } from 'fs';
 import { spawnSync } from 'child_process';
@@ -45,7 +45,7 @@ button{font:inherit}${readFileSync('styles.css', 'utf8')}</style><div id="root">
 <script>window.onerror=(m,s,l,c)=>{document.body.insertAdjacentText('afterbegin',m+' @'+l+':'+c)};
 const D=${JSON.stringify(data)};const noop=()=>{};
 const visible=new Set(F.PRESETS.find((p)=>p.id===${JSON.stringify(preset)}).cards);
-F.renderFinance(document.getElementById('root'),{model:D.model,alerts:D.alerts,visible},{period:noop,add:noop,edit:noop,review:noop,openLedger:noop,editAlerts:noop,cards:noop,refresh:noop});</script>`;
+F.renderFinance(document.getElementById('root'),{model:D.model,alerts:D.alerts,visible,tab:${JSON.stringify(mode === 'investments' ? 'investments' : 'dashboard')}},{period:noop,tab:noop,add:noop,edit:noop,review:noop,openLedger:noop,editAlerts:noop,cards:noop,refresh:noop});</script>`;
 void alertsBlock;
 const page = resolve('.test-build/preview-finance.html');
 writeFileSync(page, html);

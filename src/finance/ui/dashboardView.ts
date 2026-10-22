@@ -12,8 +12,11 @@ import { FinanceModel, PERIODS, PeriodId, TxRow } from '../model';
 import { button, el, ring, section, segmented, shape, shortDate, spark, svg } from './dom';
 import { signedPct, signedUsd, usd, vsHolding } from '../investments';
 
+export type FinanceTab = 'dashboard' | 'investments';
+
 export interface FinanceActions {
   period(id: PeriodId): void;
+  tab(id: FinanceTab): void;
   add(): void;
   edit(row: TxRow): void;
   review(row: TxRow): void;
@@ -26,6 +29,8 @@ export interface FinanceActions {
 export interface FinanceInput {
   model?: FinanceModel;
   loading?: string;
+  /** Investments shows holdings, performance and trades from investments.json. */
+  tab?: FinanceTab;
   error?: string;
   alerts: FinanceAlert[];
   visible: Set<CardId>;
@@ -370,7 +375,7 @@ function tradesCard(root: HTMLElement, m: FinanceModel) {
   const t = el(card, 'table', 'lg-table');
   const head = el(t, 'tr');
   ['Sold', '', 'Held', 'Gain', 'vs holding'].forEach((h, i) => el(head, 'th', i > 1 ? 'is-num' : '', h));
-  for (const tr of ts.slice(0, 15)) {
+  for (const tr of ts) {
     const row = el(t, 'tr');
     el(row, 'td', 'lg-muted', `${shortDate(tr.date, false)} ${tr.date.slice(2, 4)}`);
     el(row, 'td', 'lg-strong', tr.sym);
@@ -379,7 +384,6 @@ function tradesCard(root: HTMLElement, m: FinanceModel) {
     const v = tr.sinceSold === null ? null : -tr.sinceSold;
     el(row, 'td', `is-num ${upDown(v)}`, v === null ? '—' : signedUsd(v));
   }
-  if (ts.length > 15) el(card, 'div', 'lg-muted lg-small', `${ts.length - 15} older sales in the terminal app (finance) and the HTML dashboard`);
 }
 
 function accountsCard(root: HTMLElement, m: FinanceModel) {
@@ -446,6 +450,16 @@ export function renderFinance(root: HTMLElement, input: FinanceInput, a: Finance
     el(root, 'div', input.error ? 'lg-card lg-error' : 'lg-card lg-muted', input.error ?? input.loading ?? 'Loading…');
     return;
   }
+  if (m.analytics) segmented<FinanceTab>(el(root, 'div', 'lg-tabs'), [['dashboard', 'Dashboard'], ['investments', 'Investments']], input.tab ?? 'dashboard', a.tab);
+  if (input.tab === 'investments' && m.analytics) {
+    const cols = el(root, 'div', 'lg-cols');
+    performanceCard(el(cols, 'div', 'lg-col'), m);
+    const right = el(cols, 'div', 'lg-col');
+    investmentsCard(right, m);
+    tradesCard(right, m);
+    if (input.loading) el(root, 'div', 'lg-muted lg-small', input.loading);
+    return;
+  }
   segmented<PeriodId>(el(root, 'div', 'lg-periods'), PERIODS.map((p) => [p.id, p.label]), m.period.id, a.period);
 
   if (on('hero')) hero(root, m);
@@ -461,8 +475,6 @@ export function renderFinance(root: HTMLElement, input: FinanceInput, a: Finance
   if (on('cashflow')) cashflowCard(right, m);
   if (on('networth')) networthCard(right, m);
   if (on('investments')) investmentsCard(right, m);
-  if (on('performance')) performanceCard(right, m);
-  if (on('trades')) tradesCard(right, m);
   if (on('accounts')) accountsCard(right, m);
   if (on('loans')) loansCard(right, m);
   if (!left.childElementCount) left.remove();

@@ -7,7 +7,7 @@
  * ledger file changes. `--once` prints a single snapshot.
  *
  *   finance [--once] [--period month|last-month|3m|ytd|12m|all] [--preset all|overview|spending|wealth|review]
- *           [--account ACCOUNT|%TAG[=VALUE]] [--vault PATH]
+ *           [--account ACCOUNT|%TAG[=VALUE]] [--tab dashboard|investments] [--vault PATH]
  *
  * Keys: ↑↓/jk select · ↵ details · a add · e edit · E edit in $EDITOR
  *       v mark reviewed · ←→ period · f account register, or a tag (%trip=Boston) (space mark, * all,
@@ -46,7 +46,8 @@ const opt = (name: string) => {
   const i = argv.indexOf(`--${name}`);
   return i >= 0 ? argv[i + 1] : undefined;
 };
-const KEYS = '↑↓ select · ↵ details · a add · e edit · v reviewed · ←→ period · f account · b budget · s set aside · 1-0 cards · p preset · m menu · r refresh · q quit';
+const KEYS = '↑↓ select · ↵ details · a add · e edit · v reviewed · ←→ period · f account · b budget · s set aside · 1-0 cards · p preset · m menu · tab investments · r refresh · q quit';
+const INVEST_KEYS = '↑↓ scroll trades · tab dashboard · r refresh · q quit';
 const REGISTER_KEYS = '↑↓ select · space mark · * mark all · M move to account · T tag event · ↵ details · e edit · v reviewed · ←→ period · f account · b budget · esc back · q quit';
 if (flag('help') || flag('h')) {
   console.log(['usage: finance [--once] [--period month|last-month|3m|ytd|12m|all] [--preset all|overview|spending|wealth|review] [--account ACCOUNT|%TAG[=VALUE]] [--vault PATH]', `keys:  ${KEYS}`].join('\n'));
@@ -87,11 +88,46 @@ function column(parts: Part[], avail: number): string[] {
   return out;
 }
 
+export type Tab = 'dashboard' | 'investments';
+const TABS: [Tab, string][] = [['dashboard', 'Dashboard'], ['investments', 'Investments']];
+const tabBar = (tab: Tab) => TABS.map(([id, label]) => (id === tab ? inverse(` ${label} `) : dim(` ${label} `))).join('');
+
+/**
+ * The Investments tab: holdings, performance against the benchmark and every
+ * closed trade, from investments.json. Wide terminals put performance on the
+ * left; trades take whatever height is left and scroll with ↑↓.
+ */
+function investLayout(c: P.Ctx, cols: number, rows: number, full: boolean, offset: number): string[] {
+  const W = Math.max(64, cols);
+  const A = c.m.analytics;
+  const left = `${fg(C.income, '$')} ${bold('FINANCE')}  ${tabBar('investments')}`;
+  const right = dim(A ? `USD at ${A.rate.toFixed(2)} MXN · updated ${A.generated.slice(11)}` : shortDate(c.m.today));
+  const header = `${pad(left, W - vis(right))}${right}`;
+  const avail = full ? 10000 : rows - 2;
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  // performanceBox is its chart height plus 14 lines and one per year.
+  const fixed = 14 + (A?.years.length ?? 0);
+  if (W >= 150 && A) {
+    const lw = Math.floor(W * 0.55);
+    const rw = W - lw - 1;
+    const L = P.performanceBox(c, lw, full ? 12 : clamp(avail - fixed, 6, 24));
+    const inv = P.investmentsBox(c, rw);
+    const R = [...inv, ...P.tradesBox(c, rw, full ? 1000 : Math.max(4, avail - inv.length - 2), offset)];
+    const n = Math.min(avail, Math.max(L.length, R.length));
+    return [header, ...Array.from({ length: n }, (_, i) => `${pad(L[i] ?? '', lw)} ${R[i] ?? ''}`)];
+  }
+  const w = Math.min(W, 120);
+  const inv = P.investmentsBox(c, w);
+  const perf = P.performanceBox(c, w, full ? 12 : clamp(avail - inv.length - fixed - 8, 5, 14));
+  const trades = P.tradesBox(c, w, full ? 1000 : Math.max(4, avail - inv.length - perf.length - 2), offset);
+  return [header, ...inv, ...perf, ...trades].slice(0, avail + 1);
+}
+
 function layout(c: P.Ctx, cols: number, rows: number, full: boolean, show: Visibility, focus: boolean): string[] {
   const W = Math.max(64, cols);
-  const left = `${fg(C.income, '$')} ${bold('FINANCE')}`;
+  const left = `${fg(C.income, '$')} ${bold('FINANCE')}${c.m.analytics ? `  ${tabBar('dashboard')}` : ''}`;
   const preset = show.preset();
-  const periods = W < 110 ? dim(`◂ ${c.m.period.label} ▸`) : PERIODS.map((p) => (p.id === c.m.period.id ? inverse(` ${p.label} `) : dim(` ${p.label} `))).join('');
+  const periods = W < (c.m.analytics ? 140 : 110) ? dim(`◂ ${c.m.period.label} ▸`) : PERIODS.map((p) => (p.id === c.m.period.id ? inverse(` ${p.label} `) : dim(` ${p.label} `))).join('');
   const right = dim(`${preset ? `${preset} · ` : ''}${shortDate(c.m.today)}`);
   const header = `${pad(`${left}  ${periods}`, W - vis(right))}${right}`;
   const avail = full ? 10000 : rows - 2;
@@ -107,16 +143,14 @@ function layout(c: P.Ctx, cols: number, rows: number, full: boolean, show: Visib
     cashflow: { id: 'cashflow', make: (h) => P.cashflowBox(c, w, h), min: full ? 8 : 4, max: 12 },
     networth: { id: 'networth', make: (h) => P.networthBox(c, w, h), min: full ? 8 : 4, max: 12 },
     investments: { id: 'investments', make: () => P.investmentsBox(c, w) },
-    performance: { id: 'performance', make: (h) => P.performanceBox(c, w, h), min: full ? 8 : 4, max: 10 },
-    trades: { id: 'trades', make: (n) => P.tradesBox(c, w, n), min: full ? 34 : 6, max: 34 },
     accounts: { id: 'accounts', make: (n) => P.accountsBox(c, w, n), min: full ? 12 : 3, max: 16 },
     loans: { id: 'loans', make: (n) => P.loansBox(c, w, n), min: full ? 10 : 3, max: 12 },
   });
   const pick = (w: number, ids: CardId[]) => { const all = parts(w); return ids.filter((id) => show.has(id)).map((id) => all[id]); };
 
   const LEFT: CardId[] = ['hero', 'alerts', 'flow', 'budgets', 'goals', 'recent', 'categories'];
-  const RIGHT: CardId[] = ['cashflow', 'networth', 'investments', 'performance', 'trades', 'accounts', 'loans'];
-  const ONE: CardId[] = ['hero', 'alerts', 'flow', 'budgets', 'goals', 'recent', 'categories', 'cashflow', 'networth', 'investments', 'performance', 'trades', 'accounts', 'loans'];
+  const RIGHT: CardId[] = ['cashflow', 'networth', 'investments', 'accounts', 'loans'];
+  const ONE: CardId[] = ['hero', 'alerts', 'flow', 'budgets', 'goals', 'recent', 'categories', 'cashflow', 'networth', 'investments', 'accounts', 'loans'];
 
   if (W >= 150 && LEFT.some((id) => show.has(id)) && RIGHT.some((id) => show.has(id))) {
     const lw = Math.floor(W * 0.55);
@@ -153,6 +187,9 @@ class App {
   private flash = '';
   private updated = new Date();
   private show = new Visibility(opt('preset'));
+  private tab: Tab = opt('tab') === 'investments' ? 'investments' : 'dashboard';
+  /** First trade shown on the Investments tab. */
+  private tradeOffset = 0;
   private loading?: Promise<void>;
   /** Our own writes to the ledger, so the watcher doesn't reload twice. */
   private selfWrite = 0;
@@ -207,21 +244,30 @@ class App {
     return { m, alerts, rows, selected: this.selected, register: reg, marked: this.marked, budget, goals: goalList };
   }
 
+  /** The Investments tab needs investments.json; without it the dashboard shows. */
+  private investing(c?: P.Ctx): boolean {
+    return this.tab === 'investments' && !!c?.m.analytics;
+  }
+
+  private page(c: P.Ctx, cols: number, rows: number, full: boolean): string[] {
+    return this.investing(c) ? investLayout(c, cols, rows, full, this.tradeOffset) : layout(c, cols, rows, full, this.show, !full);
+  }
+
   draw(): void {
     const cols = process.stdout.columns || 100;
     const rows = process.stdout.rows || 40;
     const c = this.ctx();
     if (!INTERACTIVE) {
-      if (c) process.stdout.write(`${layout(c, Math.min(cols, 120), 1000, true, this.show, false).join('\n')}\n`);
+      if (c) process.stdout.write(`${this.page(c, Math.min(cols, 120), 1000, true).join('\n')}\n`);
       else if (this.error) process.stderr.write(`finance: ${this.error}\n`);
       return;
     }
-    let lines = c ? layout(c, cols, rows, false, this.show, true).slice(0, rows - 1)
+    let lines = c ? this.page(c, cols, rows, false).slice(0, rows - 1)
       : [`${fg(C.income, '$')} ${bold('FINANCE')}`, '', this.error ? fg(C.bad, this.error) : dim('Valuing your ledger…')];
     while (lines.length < rows - 1) lines.push('');
     if (this.overlay) lines = compose(lines, this.overlay.o.render(Math.min(cols - 4, 110)), cols);
     lines = lines.slice(0, rows - 1).map((l) => cut(l, cols));
-    const keys = this.overlay ? '' : (this.filter ? REGISTER_KEYS : KEYS).split(' · ')
+    const keys = this.overlay ? '' : (this.investing(c) ? INVEST_KEYS : this.filter ? REGISTER_KEYS : KEYS).split(' · ')
       .map((k) => { const [key, ...rest] = k.split(' '); return `${inverse(` ${key} `)} ${rest.join(' ')}`; }).join(' ');
     const right = dim(`${this.flash || this.status || `updated ${this.updated.toTimeString().slice(0, 5)}`}  ${cols}×${rows}`);
     const statusLine = `${pad(cut(keys, Math.max(0, cols - vis(right) - 1)), cols - vis(right))}${right}`;
@@ -543,10 +589,25 @@ class App {
       this.draw();
       return;
     }
-    const n = this.ctx()?.rows.length ?? 0;
     if (k === 'q' || k === '\x03') process.exit(0);
-    else if (k === 'r') { void this.load(); return; }
-    else if (k === '\x1b[D' || k === '[' || k === 'h') this.shiftPeriod(-1);
+    if (k === 'r') { void this.load(); return; }
+    if (k === '\t' || k === 'i') {
+      if (!this.data?.valued.analytics) this.say('no investments.json yet: it comes from Scripts/ledger/investments.py');
+      else this.tab = this.tab === 'investments' ? 'dashboard' : 'investments';
+      this.draw();
+      return;
+    }
+    if (this.investing(this.ctx())) {
+      const step = k === '\x1b[A' || k === 'k' ? -1 : k === '\x1b[B' || k === 'j' ? 1 : k === '\x1b[5~' ? -10 : k === '\x1b[6~' ? 10 : 0;
+      const max = Math.max(0, (this.data?.valued.analytics?.trades.length ?? 1) - 1);
+      if (step) this.tradeOffset = Math.max(0, Math.min(max, this.tradeOffset + step));
+      else if (k === 'g') this.tradeOffset = 0;
+      else if (k === '\x1b') this.tab = 'dashboard';
+      this.draw();
+      return;
+    }
+    const n = this.ctx()?.rows.length ?? 0;
+    if (k === '\x1b[D' || k === '[' || k === 'h') this.shiftPeriod(-1);
     else if (k === '\x1b[C' || k === ']' || k === 'l') this.shiftPeriod(1);
     else if (k === '\x1b[A' || k === 'k') this.selected = Math.max(0, this.selected - 1);
     else if (k === '\x1b[B' || k === 'j') this.selected = Math.min(n - 1, this.selected + 1);

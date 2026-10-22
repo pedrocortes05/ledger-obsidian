@@ -1577,6 +1577,7 @@ body {
 .lg-toggle-text { flex: 1; font-weight: 600; }
 .lg-key-hint { font-size: 11px; color: var(--text-faint); }
 .lg-periods { display: flex; }
+.lg-tabs { display: flex; margin-bottom: 10px; }
 
 /* ======================================================================
  * Skin for the .ledger dashboard and the transaction form, in the finance

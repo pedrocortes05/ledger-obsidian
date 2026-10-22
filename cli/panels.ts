@@ -300,7 +300,7 @@ export function performanceBox(c: Ctx, w: number, h: number): string[] {
 }
 
 /** Every sale: held how long, return, and what the shares are worth now. */
-export function tradesBox(c: Ctx, w: number, n: number): string[] {
+export function tradesBox(c: Ctx, w: number, n: number, offset = 0): string[] {
   const A = c.m.analytics;
   if (!A?.trades.length) return [];
   const inner = w - 4;
@@ -316,12 +316,15 @@ export function tradesBox(c: Ctx, w: number, n: number): string[] {
     spread(faint('selling vs holding until today'), fg(vs >= 0 ? C.income : C.bad, signedUsd(vs)), inner),
     faint(`${pad('sold', 10)}${pad('', 6)}${padStart('held', 7)}${padStart('gain', 15)}${padStart('vs holding', 13)}`),
   ];
-  for (const t of ts.slice(0, Math.max(1, n - 3))) {
+  const shown = Math.max(1, n - 3);
+  const from = Math.max(0, Math.min(offset, ts.length - shown));
+  for (const t of ts.slice(from, from + shown)) {
     const g = `${padStart(num(t.gain), 7)} ${padStart(signedPct(t.return, 0), 6)}`;
     lines.push(`${pad(faint(`${dayMonth(t.date)} ${t.date.slice(2, 4)}`), 10)}${pad(bold(t.sym), 6)}${padStart(t.days === null ? '—' : `${t.days} d`, 7)}` +
       `${padStart(fg(t.gain >= 0 ? C.income : C.bad, g), 15)}${padStart(t.sinceSold === null ? faint('—') : fg(-t.sinceSold >= 0 ? C.income : C.bad, num(-t.sinceSold)), 13)}`);
   }
-  return box('TRADES', lines, w, dim('USD · vs holding: + = selling was the better call'));
+  const range = shown < ts.length ? `${from + 1}–${Math.min(ts.length, from + shown)} of ${ts.length} · ` : '';
+  return box('TRADES', lines, w, dim(`${range}USD · vs holding: + = selling was the better call`));
 }
 
 /** Savings goals: set aside / target, where the money is, and what's still needed. */

@@ -5,6 +5,7 @@
  *
  * Dashboard block options (YAML, all optional):
  *   period: month | last-month | 3m | ytd | 12m | all
+ *   tab: dashboard | investments
  */
 
 import { MarkdownRenderChild, Modal, normalizePath, parseYaml } from 'obsidian';
@@ -14,7 +15,7 @@ import { AlertConfig, BUILTIN_DEFAULTS, evaluateRule, FinanceAlert, financeAlert
 import { CardId, CARDS, presetOf, PRESETS } from './cards';
 import { buildModel, DEFAULT_CONFIG, FinanceModel, PERIODS, PeriodId, TxRow } from './model';
 import { FinanceData, parseAlertSource, todayISO } from './service';
-import { renderFinance } from './ui/dashboardView';
+import { FinanceTab, renderFinance } from './ui/dashboardView';
 import { eventAlerts } from './events';
 import { goalAlerts, goals } from './goals';
 import { eventNotes, noteExists } from './eventBlocks';
@@ -37,6 +38,7 @@ function model(plugin: LedgerPlugin, data: FinanceData, period: PeriodId): Finan
 
 export class FinanceDashboardBlock extends MarkdownRenderChild {
   private period: PeriodId;
+  private tab: FinanceTab;
   private data?: FinanceData;
   private error?: string;
   private alertConfig?: AlertConfig;
@@ -45,6 +47,7 @@ export class FinanceDashboardBlock extends MarkdownRenderChild {
     super(el);
     const p = String(blockOptions(source)['period'] ?? 'month');
     this.period = PERIODS.some((x) => x.id === p) ? (p as PeriodId) : 'month';
+    this.tab = blockOptions(source)['tab'] === 'investments' ? 'investments' : 'dashboard';
   }
 
   onload(): void {
@@ -80,12 +83,14 @@ export class FinanceDashboardBlock extends MarkdownRenderChild {
     renderFinance(this.containerEl, {
       model: m,
       loading,
+      tab: this.tab,
       error: this.error,
       alerts,
       visible: new Set(plugin.settings.dashboardCards as CardId[]),
       goals: this.data && this.alertConfig ? goals(this.data.valued.balances, this.alertConfig.goals, todayISO()) : [],
     }, {
       period: (id) => { this.period = id; this.paint(); },
+      tab: (id) => { this.tab = id; this.paint(); },
       add: () => void plugin.openAddTransaction(),
       edit: (row: TxRow) => { const f = ledgerFile(); if (f) new LedgerModifier(plugin, f).openExpenseModal('modify', row.tx); },
       review: (row: TxRow) => { const f = ledgerFile(); if (f) void new LedgerModifier(plugin, f).removeTag(row.tx, DEFAULT_CONFIG.reviewTag); },
