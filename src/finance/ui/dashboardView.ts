@@ -431,6 +431,15 @@ function recentCard(root: HTMLElement, m: FinanceModel, a: FinanceActions) {
 
 // ------------------------------------------------------------------ main
 
+/** The Investments tab: performance on the left, holdings and every trade on the right. */
+export function renderInvestments(root: HTMLElement, m: FinanceModel): void {
+  const cols = el(root, 'div', 'lg-cols');
+  performanceCard(el(cols, 'div', 'lg-col'), m);
+  const right = el(cols, 'div', 'lg-col');
+  investmentsCard(right, m);
+  tradesCard(right, m);
+}
+
 export function renderFinance(root: HTMLElement, input: FinanceInput, a: FinanceActions): void {
   root.replaceChildren();
   root.className = 'lg-dash';
@@ -452,11 +461,7 @@ export function renderFinance(root: HTMLElement, input: FinanceInput, a: Finance
   }
   if (m.analytics) segmented<FinanceTab>(el(root, 'div', 'lg-tabs'), [['dashboard', 'Dashboard'], ['investments', 'Investments']], input.tab ?? 'dashboard', a.tab);
   if (input.tab === 'investments' && m.analytics) {
-    const cols = el(root, 'div', 'lg-cols');
-    performanceCard(el(cols, 'div', 'lg-col'), m);
-    const right = el(cols, 'div', 'lg-col');
-    investmentsCard(right, m);
-    tradesCard(right, m);
+    renderInvestments(root, m);
     if (input.loading) el(root, 'div', 'lg-muted lg-small', input.loading);
     return;
   }

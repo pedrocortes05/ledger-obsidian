@@ -28,6 +28,8 @@ import {
 import { AccountsList } from './AccountsList';
 import { BudgetTable, TableStyles } from './BudgetTable';
 import { AlertsStrip, EventsTab, LedgerExtras } from './LedgerExtras';
+import { renderInvestments } from '../finance/ui/dashboardView';
+import type { FinanceModel } from '../finance/model';
 import type { FinanceAlert } from '../finance/alerts';
 import { EVENT_KEY } from '../finance/events';
 import { AccountChart, NetWorthChart } from './Charts';
@@ -108,7 +110,7 @@ const Layout = styled.div`
   }
 `;
 
-type Tab = 'overview' | 'budgets' | 'groups' | 'events' | 'unreviewed' | 'accounts';
+type Tab = 'overview' | 'budgets' | 'groups' | 'events' | 'unreviewed' | 'accounts' | 'investments';
 
 interface DashboardState {
   preset: DatePreset;
@@ -455,6 +457,8 @@ const TabContent: React.FC<{
       );
     case 'groups':
       return <GroupsTab state={state} props={props} />;
+    case 'investments':
+      return props.extras?.model ? <InvestmentsTab model={props.extras.model} /> : <></>;
     case 'unreviewed':
       return (
         <TransactionTable
@@ -512,9 +516,21 @@ const openAlert = (a: FinanceAlert, state: DashboardState): boolean => {
     case 'unknown': state.setSelectedAccounts(['Expenses:Unknown']); return true;
     case 'budget': case 'goals': state.setTab('budgets'); return true;
     case 'events': state.setTab('events'); return true;
+    case 'investments': case 'investments dip': case 'investments drift': state.setTab('investments'); return true;
     case 'loans': state.setSelectedAccounts(['Assets:Loans']); return true;
     default: return false;
   }
+};
+
+/** The finance dashboard's Investments tab (performance, holdings, trades), drawn by the same DOM code. */
+const InvestmentsTab: React.FC<{ model: FinanceModel }> = ({ model }): JSX.Element => {
+  const ref = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (!ref.current) return;
+    ref.current.replaceChildren();
+    renderInvestments(ref.current, model);
+  }, [model]);
+  return <div className="lg-dash" ref={ref} />;
 };
 
 const GroupsTab: React.FC<{
@@ -600,6 +616,7 @@ const DesktopDashboard: React.FC<DashboardProps & { state: DashboardState }> = (
                   ['groups', 'By tag'],
                   ['events', 'Events'],
                   ['unreviewed', 'Unreviewed'],
+                  ...(props.extras?.model?.analytics ? [['investments', 'Investments'] as [Tab, string]] : []),
                 ]}
               />
               <TabContent state={state} props={props} mobile={false} />
@@ -658,6 +675,7 @@ const MobileDashboard: React.FC<DashboardProps & { state: DashboardState }> = (
               ['groups', 'By tag'],
               ['events', 'Events'],
               ['unreviewed', 'Unreviewed'],
+                  ...(props.extras?.model?.analytics ? [['investments', 'Investments'] as [Tab, string]] : []),
             ]}
           />
           <TabContent state={state} props={props} mobile />

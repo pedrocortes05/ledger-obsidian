@@ -190,6 +190,7 @@ export class LedgerView extends FileView {
         budgets: data.budgets,
         goals: goals(data.valued.balances, cfg.goals, today),
         notes,
+        model: m,
         openNote: (name) => {
           const f = this.app.metadataCache.getFirstLinkpathDest(name, '');
           if (f) void this.app.workspace.getLeaf('tab').openFile(f);

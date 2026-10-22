@@ -5,6 +5,7 @@
  */
 
 import type { FinanceAlert } from '../finance/alerts';
+import type { FinanceModel } from '../finance/model';
 import { BudgetBlock, budgetsIn } from '../finance/budgets';
 import { EventNote, eventTotals } from '../finance/events';
 import type { Goal } from '../finance/goals';
@@ -18,6 +19,8 @@ export interface LedgerExtras {
   goals: Goal[];
   notes: EventNote[];
   openNote: (name: string) => void;
+  /** The finance model, for the Investments tab (its analytics come from investments.json). */
+  model?: FinanceModel;
 }
 
 const money = (n: number): string => `${n < 0 ? '−' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
