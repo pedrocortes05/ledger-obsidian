@@ -9,7 +9,8 @@ import { FinanceAlert } from '../alerts';
 import type { Goal } from '../goals';
 import { CardId, presetOf, PRESETS } from '../cards';
 import { FinanceModel, PERIODS, PeriodId, TxRow } from '../model';
-import { button, el, ring, section, segmented, shape, spark, svg } from './dom';
+import { button, el, ring, section, segmented, shape, shortDate, spark, svg } from './dom';
+import { signedPct, signedUsd, usd, vsHolding } from '../investments';
 
 export interface FinanceActions {
   period(id: PeriodId): void;
@@ -243,14 +244,142 @@ function investmentsCard(root: HTMLElement, m: FinanceModel) {
   });
   // Per ticker, across brokers (held at two, it is still one row).
   if (m.positions.length) el(card, 'div', 'lg-positions-sep');
+  const A = m.analytics;
   m.positions.forEach((p) => {
     const row = el(card, 'div', 'lg-holding lg-position');
     el(row, 'span', 'lg-position-qty', p.qty.toLocaleString('en-US', { maximumFractionDigits: 4 }));
-    el(row, 'span', 'lg-holding-name', p.commodity);
+    const name = el(row, 'span', 'lg-holding-name', p.commodity);
+    // Distance from the 52-week high and the target, from investments.json.
+    const a = A?.positions.find((x) => x.sym === p.commodity);
+    if (a) {
+      el(name, 'span', 'lg-position-meta', ` 52w ${signedPct(a.drawdown, 0)}`);
+      if (a.target != null) el(name, 'span', `lg-position-meta ${Math.abs(a.weight - a.target) >= A!.config.drift ? 'is-off' : ''}`, ` · target ${a.target}%`);
+    }
     el(row, 'span', 'lg-holding-value', money(p.market));
     const g = p.basis ? (p.market - p.basis) / p.basis : 0;
     el(row, 'span', `lg-holding-gain ${g >= 0 ? 'is-up' : 'is-down'}`, p.basis ? `${pct(g)} · ${money(p.market - p.basis)}` : '');
   });
+  if (A) {
+    const S = A.summary;
+    const row = el(card, 'div', 'lg-vs');
+    el(row, 'span', '', `vs ${A.benchmark} with the same deposits `);
+    el(row, 'b', S.vsBenchmark >= 0 ? 'is-up' : 'is-down', signedUsd(S.vsBenchmark));
+    el(row, 'span', 'lg-muted', ` · ${signedPct(S.xirr)}/yr vs ${signedPct(S.benchXirr)}`);
+  }
+}
+
+const upDown = (v: number | null | undefined) => (v == null ? '' : v >= 0 ? 'is-up' : 'is-down');
+
+/** Portfolio against the benchmark bought with the same money (investments.json, USD). */
+function performanceCard(root: HTMLElement, m: FinanceModel) {
+  const A = m.analytics;
+  if (!A) return;
+  const S = A.summary;
+  const B = A.benchmark;
+  const s = section(root, `Performance vs ${B}`);
+  const card = el(s, 'div', 'lg-card');
+  const stats = el(card, 'div', 'lg-perf-stats');
+  const stat = (label: string, value: string, cls: string, sub: string) => {
+    const b = el(stats, 'div', 'lg-perf-stat');
+    el(b, 'div', 'lg-stat-label', label);
+    el(b, 'div', `lg-stat-value ${cls}`, value);
+    el(b, 'div', 'lg-stat-sub', sub);
+  };
+  stat('Value', usd(S.value), '', `since ${shortDate(S.since, false)} ${S.since.slice(0, 4)}`);
+  stat('Gain', signedUsd(S.gain), upDown(S.gain), `on ${usd(S.invested)} deposited`);
+  stat(`vs ${B}`, signedUsd(S.vsBenchmark), upDown(S.vsBenchmark), `${B} with the same deposits`);
+  stat('Per year', signedPct(S.xirr), upDown(S.xirr), `${B} ${signedPct(S.benchXirr)}`);
+
+  const pts = A.series;
+  if (pts.length > 2) {
+    const W = 600;
+    const H = 160;
+    const vals = pts.flatMap((p) => [p.value, p.benchmark, p.invested]);
+    const lo = Math.max(0, Math.min(...vals) * 0.95);
+    const hi = Math.max(...vals) * 1.03;
+    const x = (i: number) => (i / (pts.length - 1)) * W;
+    const y = (v: number) => H - ((v - lo) / (hi - lo)) * H;
+    const chart = svg(card, W, H + 18, 'lg-chart');
+    const line = (f: (p: (typeof pts)[number]) => number) => pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(f(p)).toFixed(1)}`).join(' ');
+    shape(chart, 'path', { d: `${line((p) => p.value)} L${W},${H} L0,${H} Z`, class: 'lg-area lg-area-portfolio' });
+    shape(chart, 'path', { d: line((p) => p.value), class: 'lg-line lg-line-portfolio' });
+    shape(chart, 'path', { d: line((p) => p.benchmark), class: 'lg-line-benchmark' });
+    shape(chart, 'path', { d: line((p) => p.invested), class: 'lg-line-invested' });
+    [0, Math.floor(pts.length / 2), pts.length - 1].forEach((i) => {
+      const t = shape(chart, 'text', { x: Math.min(W - 20, Math.max(20, x(i))), y: H + 14, 'text-anchor': 'middle', class: 'lg-axis' });
+      t.textContent = `${monthLabel(pts[i].date.slice(0, 7))} ${pts[i].date.slice(2, 4)}`;
+    });
+    const legend = el(card, 'div', 'lg-legend');
+    el(legend, 'span', 'lg-key is-portfolio', 'Portfolio');
+    el(legend, 'span', 'lg-key is-benchmark', B);
+    el(legend, 'span', 'lg-key is-invested', 'Deposited');
+    el(legend, 'span', 'lg-muted', 'USD');
+  }
+
+  // Time-weighted: what the picks did, deposits taken out.
+  const t = el(card, 'table', 'lg-table');
+  const head = el(t, 'tr');
+  el(head, 'th', '', 'Return');
+  A.periods.forEach((p) => el(head, 'th', 'is-num', p.label));
+  for (const [label, key] of [['You', 'return'], [B, 'benchmark']] as const) {
+    const tr = el(t, 'tr');
+    el(tr, 'td', '', label);
+    A.periods.forEach((p) => el(tr, 'td', `is-num ${upDown(p[key])}`, signedPct(p[key])));
+  }
+
+  const M = S.mxn;
+  const peso = el(card, 'div', 'lg-vs');
+  el(peso, 'span', '', 'In pesos ');
+  el(peso, 'b', upDown(M.gain), money(M.gain));
+  el(peso, 'span', 'lg-muted', ' = investments ');
+  el(peso, 'span', upDown(M.fromInvestments), money(M.fromInvestments));
+  el(peso, 'span', 'lg-muted', ' + the dollar ');
+  el(peso, 'span', upDown(M.fromCurrency), money(M.fromCurrency));
+
+  if (A.years.length) {
+    const yt = el(card, 'table', 'lg-table');
+    const yh = el(yt, 'tr');
+    ['Year', 'Return', B, 'Deposits', 'Realized', 'Div.', 'Fees'].forEach((h, i) => el(yh, 'th', i ? 'is-num' : '', h));
+    for (const y of [...A.years].reverse()) {
+      const tr = el(yt, 'tr');
+      el(tr, 'td', '', String(y.year));
+      el(tr, 'td', `is-num ${upDown(y.return)}`, signedPct(y.return));
+      el(tr, 'td', `is-num ${upDown(y.benchmark)}`, signedPct(y.benchmark));
+      el(tr, 'td', 'is-num', usd(y.deposits));
+      el(tr, 'td', `is-num ${upDown(y.realized)}`, signedUsd(y.realized));
+      el(tr, 'td', 'is-num', y.dividends.toFixed(2));
+      el(tr, 'td', 'is-num', y.commissions.toFixed(2));
+    }
+  }
+  el(card, 'div', 'lg-muted lg-small', `USD at ${A.rate.toFixed(2)} MXN · updated ${A.generated.slice(11)}`);
+}
+
+/** Every sale: held how long, return, and selling against holding until today. */
+function tradesCard(root: HTMLElement, m: FinanceModel) {
+  const ts = m.analytics?.trades ?? [];
+  if (!ts.length) return;
+  const s = section(root, `Closed trades (${ts.length})`);
+  const card = el(s, 'div', 'lg-card');
+  const realized = ts.reduce((a, t) => a + t.gain, 0);
+  const vs = vsHolding(ts);
+  const top = el(card, 'div', 'lg-vs');
+  el(top, 'span', '', 'Realized ');
+  el(top, 'b', upDown(realized), signedUsd(realized));
+  el(top, 'span', 'lg-muted', ' · selling vs holding until today ');
+  el(top, 'b', upDown(vs), signedUsd(vs));
+  const t = el(card, 'table', 'lg-table');
+  const head = el(t, 'tr');
+  ['Sold', '', 'Held', 'Gain', 'vs holding'].forEach((h, i) => el(head, 'th', i > 1 ? 'is-num' : '', h));
+  for (const tr of ts.slice(0, 15)) {
+    const row = el(t, 'tr');
+    el(row, 'td', 'lg-muted', `${shortDate(tr.date, false)} ${tr.date.slice(2, 4)}`);
+    el(row, 'td', 'lg-strong', tr.sym);
+    el(row, 'td', 'is-num', tr.days === null ? '—' : `${tr.days} d`);
+    el(row, 'td', `is-num ${upDown(tr.gain)}`, `${signedUsd(tr.gain)} · ${signedPct(tr.return, 0)}`);
+    const v = tr.sinceSold === null ? null : -tr.sinceSold;
+    el(row, 'td', `is-num ${upDown(v)}`, v === null ? '—' : signedUsd(v));
+  }
+  if (ts.length > 15) el(card, 'div', 'lg-muted lg-small', `${ts.length - 15} older sales in the terminal app (finance) and the HTML dashboard`);
 }
 
 function accountsCard(root: HTMLElement, m: FinanceModel) {
@@ -332,6 +461,8 @@ export function renderFinance(root: HTMLElement, input: FinanceInput, a: Finance
   if (on('cashflow')) cashflowCard(right, m);
   if (on('networth')) networthCard(right, m);
   if (on('investments')) investmentsCard(right, m);
+  if (on('performance')) performanceCard(right, m);
+  if (on('trades')) tradesCard(right, m);
   if (on('accounts')) accountsCard(right, m);
   if (on('loans')) loansCard(right, m);
   if (!left.childElementCount) left.remove();

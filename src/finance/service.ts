@@ -12,6 +12,7 @@ import { FileSystemAdapter, normalizePath, parseYaml, Platform, TFile } from 'ob
 import type LedgerPlugin from '../main';
 import { AlertConfig, parseAlertConfig } from './alerts';
 import { BudgetBlock, parseBudgets } from './budgets';
+import { analyticsPath, parseAnalytics } from './investments';
 import { DEFAULT_CONFIG } from './model';
 import { baseArgs, parserValuation, Runner, valuate, Valued } from './valuation';
 
@@ -83,7 +84,8 @@ export class FinanceService {
 
   private currentStamp(): string {
     const s = this.plugin.settings;
-    return [s.ledgerFile, s.priceDb, s.ledgerBinary, this.file(s.ledgerFile)?.stat.mtime, this.file(s.priceDb)?.stat.mtime].join('|');
+    return [s.ledgerFile, s.priceDb, s.ledgerBinary, this.file(s.ledgerFile)?.stat.mtime, this.file(s.priceDb)?.stat.mtime,
+      this.file(analyticsPath(s.priceDb))?.stat.mtime].join('|');
   }
 
   private async compute(): Promise<FinanceData> {
@@ -91,12 +93,15 @@ export class FinanceService {
     const ledger = this.file(settings.ledgerFile);
     const text = ledger ? await app.vault.cachedRead(ledger) : '';
     const budgets = parseBudgets(text);
-    const estimate = (note: string): FinanceData => ({ valued: parserValuation(this.plugin.txCache.transactions), budgets, note });
+    // A plain vault file, so mobile gets the analytics as well.
+    const analyticsFile = this.file(analyticsPath(settings.priceDb));
+    const analytics = analyticsFile ? parseAnalytics(await app.vault.read(analyticsFile)) : undefined;
+    const estimate = (note: string): FinanceData => ({ valued: { ...parserValuation(this.plugin.txCache.transactions), analytics }, budgets, note });
 
     const run = await this.runner();
     if (typeof run === 'string') return estimate(run);
     try {
-      return { valued: await valuate(run, DEFAULT_CONFIG.investments, todayISO()), budgets };
+      return { valued: { ...(await valuate(run, DEFAULT_CONFIG.investments, todayISO())), analytics }, budgets };
     } catch (e) {
       console.error('ledger: ledger-cli valuation failed', e);
       return estimate(`ledger-cli failed: ${firstLine(e)}`);

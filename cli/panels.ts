@@ -3,6 +3,7 @@
 import { FinanceAlert } from '../src/finance/alerts';
 import type { Goal } from '../src/finance/goals';
 import { FinanceModel, TxRow } from '../src/finance/model';
+import { signedPct, signedUsd, usd, vsHolding } from '../src/finance/investments';
 import { Register, txKey } from '../src/finance/register';
 import { bar, BLOCKS, bold, box, C, cut, dayMonth, dim, faint, fg, pad, padStart, PALETTE, RGB, sparkline, vis } from './term';
 
@@ -215,15 +216,112 @@ export function investmentsBox(c: Ctx, w: number): string[] {
     const g = h.basis ? fg(gain >= 0 ? C.income : C.bad, `${pct(gain / h.basis)} ${compact(gain)}`) : '';
     return spread(`${fg(PALETTE[i % PALETTE.length], '●')} ${pad(h.group, 8)} ${padStart(bold(compact(h.market)), 9)} ${faint(`${Math.round((h.market / total) * 100)}%`)}`, g, inner);
   })];
-  // Per ticker, across brokers (held at two, it is still one row).
+  // Per ticker, across brokers (held at two, it is still one row), with its
+  // distance from the 52-week high and its target when investments.json has them.
   const ps = c.m.positions;
+  const A = c.m.analytics;
   if (ps.length) lines.push(faint('─'.repeat(inner)));
   for (const p of ps) {
     const gain = p.market - p.basis;
     const g = p.basis ? fg(gain >= 0 ? C.income : C.bad, `${pct(gain / p.basis)} ${compact(gain)}`) : '';
-    lines.push(spread(`  ${pad(p.commodity, 8)} ${padStart(compact(p.market), 9)} ${faint(padStart(`${Math.round((p.market / total) * 100)}%`, 4))}  ${faint(qty(p.qty))}`, g, inner));
+    const a = A?.positions.find((x) => x.sym === p.commodity);
+    const off = a?.target != null ? a.weight - a.target : undefined;
+    const extra = a ? `${faint(`52w ${signedPct(a.drawdown, 0)}`)}${off !== undefined ? ` ${fg(Math.abs(off) >= A!.config.drift ? C.bad : C.muted, `tgt ${a.target}%`)}` : ''}` : '';
+    lines.push(spread(`  ${pad(p.commodity, 8)} ${padStart(compact(p.market), 9)} ${faint(padStart(`${Math.round((p.market / total) * 100)}%`, 4))}  ${pad(faint(qty(p.qty)), 7)} ${extra}`, g, inner));
+  }
+  if (A) {
+    const S = A.summary;
+    lines.push(faint('─'.repeat(inner)));
+    lines.push(spread(`vs ${A.benchmark} ${fg(S.vsBenchmark >= 0 ? C.income : C.bad, signedUsd(S.vsBenchmark))}  ${faint('same deposits, same days')}`,
+      `${signedPct(S.xirr)}/yr ${faint(`${A.benchmark} ${signedPct(S.benchXirr)}`)}`, inner));
   }
   return box('INVESTMENTS', lines, w);
+}
+
+/** Portfolio against the benchmark bought with the same money (investments.json, USD). */
+export function performanceBox(c: Ctx, w: number, h: number): string[] {
+  const A = c.m.analytics;
+  if (!A) return box('PERFORMANCE', [dim('Runs with Scripts/ledger/investments.py (the ledger-dashboard timer).')], w);
+  const S = A.summary;
+  const B = A.benchmark;
+  const inner = w - 4;
+  const up = (v: number | null | undefined) => (v == null ? C.muted : v >= 0 ? C.income : C.bad);
+  const lines: string[] = [
+    spread(`${bold(usd(S.value))}  ${fg(up(S.gain), signedUsd(S.gain))} ${faint(`on ${usd(S.invested)} deposited`)}`, faint(`since ${dayMonth(S.since)} ${S.since.slice(2, 4)}`), inner),
+    spread(`vs ${B} ${fg(up(S.vsBenchmark), signedUsd(S.vsBenchmark))}`, `${faint('per year')} ${fg(up(S.xirr), signedPct(S.xirr))} ${faint(`${B} ${signedPct(S.benchXirr)}`)}`, inner),
+  ];
+
+  // Portfolio as bars, the benchmark as ▬, deposits as ·.
+  const labelW = 8;
+  const cols = Math.max(2, inner - labelW);
+  const pts = Array.from({ length: cols }, (_, i) => A.series[Math.round((i / Math.max(1, cols - 1)) * (A.series.length - 1))]);
+  const lo = Math.max(0, Math.min(...pts.map((p) => Math.min(p.value, p.benchmark, p.invested))));
+  const hi = Math.max(...pts.map((p) => Math.max(p.value, p.benchmark)));
+  const span = hi - lo || 1;
+  const row = (v: number) => Math.floor(((v - lo) / span) * h - 1e-9);
+  for (let r = h - 1; r >= 0; r--) {
+    let s = '';
+    for (const p of pts) {
+      const level = ((p.value - lo) / span) * h - r;
+      const bar = level >= 1 ? '█' : level <= 0 ? ' ' : BLOCKS[Math.max(0, Math.round(level * 8) - 1)];
+      if (row(p.benchmark) === r) s += fg(C.crypto, '▬');
+      else if (row(p.invested) === r) s += fg(C.muted, '·');
+      else s += fg(C.c1, bar);
+    }
+    const label = r === h - 1 ? compact(hi).replace('$', '') : r === 0 ? compact(lo).replace('$', '') : '';
+    lines.push(`${padStart(faint(label), labelW - 1)} ${s}`);
+  }
+  const first = A.series[0].date;
+  const last = A.series[A.series.length - 1].date;
+  lines.push(`${' '.repeat(labelW)}${spread(faint(`${MON[Number(first.slice(5, 7)) - 1]} ${first.slice(2, 4)}`), faint(`${MON[Number(last.slice(5, 7)) - 1]} ${last.slice(2, 4)}`), cols)}`);
+  lines.push(`${fg(C.c1, '■')} ${dim('portfolio')}  ${fg(C.crypto, '▬')} ${dim(B)}  ${fg(C.muted, '·')} ${dim('deposited')}  ${faint('USD')}`);
+
+  // Time-weighted: what the picks did, deposits taken out.
+  lines.push('');
+  lines.push(`${pad(faint('return'), 8)}${A.periods.map((p) => padStart(faint(p.label), 8)).join('')}`);
+  lines.push(`${pad('you', 8)}${A.periods.map((p) => padStart(fg(up(p.return), signedPct(p.return)), 8)).join('')}`);
+  lines.push(`${pad(B, 8)}${A.periods.map((p) => padStart(fg(up(p.benchmark), signedPct(p.benchmark)), 8)).join('')}`);
+
+  const M = S.mxn;
+  lines.push('');
+  lines.push(spread(`${faint('in pesos')} ${fg(up(M.gain), compact(M.gain))}`,
+    `${faint('investments')} ${fg(up(M.fromInvestments), compact(M.fromInvestments))}  ${faint('dollar')} ${fg(up(M.fromCurrency), compact(M.fromCurrency))}`, inner));
+
+  if (A.years.length) {
+    lines.push('');
+    lines.push(faint(`${pad('year', 6)}${padStart('return', 8)}${padStart(B, 8)}${padStart('deposits', 10)}${padStart('realized', 10)}${padStart('div', 6)}${padStart('fees', 6)}`));
+    for (const y of [...A.years].reverse()) {
+      lines.push(`${pad(String(y.year), 6)}${padStart(fg(up(y.return), signedPct(y.return)), 8)}${padStart(fg(up(y.benchmark), signedPct(y.benchmark)), 8)}` +
+        `${padStart(Math.round(y.deposits).toLocaleString('en-US'), 10)}${padStart(fg(up(y.realized), signedUsd(y.realized).replace(' USD', '')), 10)}` +
+        `${padStart(String(Math.round(y.dividends)), 6)}${padStart(String(Math.round(y.commissions)), 6)}`);
+    }
+  }
+  return box('PERFORMANCE', lines, w, dim(`USD · ${A.generated.slice(11)}`));
+}
+
+/** Every sale: held how long, return, and what the shares are worth now. */
+export function tradesBox(c: Ctx, w: number, n: number): string[] {
+  const A = c.m.analytics;
+  if (!A?.trades.length) return [];
+  const inner = w - 4;
+  const ts = A.trades;
+  const realized = ts.reduce((a, t) => a + t.gain, 0);
+  const wins = ts.filter((t) => t.gain > 0).length;
+  const vs = vsHolding(ts);
+  const held = ts.filter((t) => t.days !== null);
+  const avgDays = held.length ? Math.round(held.reduce((a, t) => a + (t.days ?? 0), 0) / held.length) : 0;
+  const num = (v: number) => signedUsd(v).replace(' USD', '');
+  const lines = [
+    spread(`${ts.length} sales  ${fg(realized >= 0 ? C.income : C.bad, signedUsd(realized))} ${faint(`realized · ${Math.round((wins / ts.length) * 100)}% wins · ${avgDays} d avg`)}`, '', inner),
+    spread(faint('selling vs holding until today'), fg(vs >= 0 ? C.income : C.bad, signedUsd(vs)), inner),
+    faint(`${pad('sold', 10)}${pad('', 6)}${padStart('held', 7)}${padStart('gain', 15)}${padStart('vs holding', 13)}`),
+  ];
+  for (const t of ts.slice(0, Math.max(1, n - 3))) {
+    const g = `${padStart(num(t.gain), 7)} ${padStart(signedPct(t.return, 0), 6)}`;
+    lines.push(`${pad(faint(`${dayMonth(t.date)} ${t.date.slice(2, 4)}`), 10)}${pad(bold(t.sym), 6)}${padStart(t.days === null ? '—' : `${t.days} d`, 7)}` +
+      `${padStart(fg(t.gain >= 0 ? C.income : C.bad, g), 15)}${padStart(t.sinceSold === null ? faint('—') : fg(-t.sinceSold >= 0 ? C.income : C.bad, num(-t.sinceSold)), 13)}`);
+  }
+  return box('TRADES', lines, w, dim('USD · vs holding: + = selling was the better call'));
 }
 
 /** Savings goals: set aside / target, where the money is, and what's still needed. */

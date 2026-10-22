@@ -107,14 +107,16 @@ function layout(c: P.Ctx, cols: number, rows: number, full: boolean, show: Visib
     cashflow: { id: 'cashflow', make: (h) => P.cashflowBox(c, w, h), min: full ? 8 : 4, max: 12 },
     networth: { id: 'networth', make: (h) => P.networthBox(c, w, h), min: full ? 8 : 4, max: 12 },
     investments: { id: 'investments', make: () => P.investmentsBox(c, w) },
+    performance: { id: 'performance', make: (h) => P.performanceBox(c, w, h), min: full ? 8 : 4, max: 10 },
+    trades: { id: 'trades', make: (n) => P.tradesBox(c, w, n), min: full ? 34 : 6, max: 34 },
     accounts: { id: 'accounts', make: (n) => P.accountsBox(c, w, n), min: full ? 12 : 3, max: 16 },
     loans: { id: 'loans', make: (n) => P.loansBox(c, w, n), min: full ? 10 : 3, max: 12 },
   });
   const pick = (w: number, ids: CardId[]) => { const all = parts(w); return ids.filter((id) => show.has(id)).map((id) => all[id]); };
 
   const LEFT: CardId[] = ['hero', 'alerts', 'flow', 'budgets', 'goals', 'recent', 'categories'];
-  const RIGHT: CardId[] = ['cashflow', 'networth', 'investments', 'accounts', 'loans'];
-  const ONE: CardId[] = ['hero', 'alerts', 'flow', 'budgets', 'goals', 'recent', 'categories', 'cashflow', 'networth', 'investments', 'accounts', 'loans'];
+  const RIGHT: CardId[] = ['cashflow', 'networth', 'investments', 'performance', 'trades', 'accounts', 'loans'];
+  const ONE: CardId[] = ['hero', 'alerts', 'flow', 'budgets', 'goals', 'recent', 'categories', 'cashflow', 'networth', 'investments', 'performance', 'trades', 'accounts', 'loans'];
 
   if (W >= 150 && LEFT.some((id) => show.has(id)) && RIGHT.some((id) => show.has(id))) {
     const lw = Math.floor(W * 0.55);

@@ -10,6 +10,7 @@
  */
 
 import { EnhancedTransaction, getPostings } from '../parser';
+import type { Analytics } from './investments';
 
 /** Runs ledger with the base flags already applied; resolves stdout. */
 export type Runner = (args: string[]) => Promise<string>;
@@ -50,6 +51,8 @@ export interface Valued {
   basis: Record<string, number>;
   /** The same holdings per commodity, largest first (absent without ledger-cli). */
   positions?: Position[];
+  /** investments.json (Scripts/ledger/investments.py), when it exists. */
+  analytics?: Analytics;
   /** Income/Expenses per account per month, converted like `ledger bal -X $`. */
   months: MonthTotal[];
   /** Income/Expenses per account over all time. */

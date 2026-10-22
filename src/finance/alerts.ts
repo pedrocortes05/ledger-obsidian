@@ -54,6 +54,7 @@ export const BUILTIN_DEFAULTS: Record<string, Record<string, unknown>> = {
   large: { level: 'info', min: 10000, days: 7 },
   loans: { level: 'info', min: 1000 },
   savings: { level: 'warn', min: 20 },
+  investments: { level: 'warn', stale: 2 },
   'parse-errors': { level: 'bad' },
 };
 
@@ -222,6 +223,15 @@ export function financeAlerts(m: FinanceModel, cfg: AlertConfig, parseErrors = 0
   const sv = param('savings');
   if (sv && m.period.id === 'ytd' && m.savingsRate !== undefined && m.savingsRate * 100 < n(sv, 'min')) {
     out.push({ level: lvl(sv), source: 'savings', text: `savings rate ${Math.round(m.savingsRate * 100)}% this year — under ${n(sv, 'min')}%` });
+  }
+
+  // Drift and dips are judged by investments.py against the investments:
+  // section of the Alerts note; here they only show, with their own level.
+  p = param('investments');
+  if (p && m.analytics) {
+    for (const s of m.analytics.signals) out.push({ level: s.level, source: `investments ${s.kind}`, text: s.message });
+    const age = Math.round((Date.parse(`${m.today}T12:00:00Z`) - Date.parse(`${m.analytics.today}T12:00:00Z`)) / 86400000);
+    if (age > n(p, 'stale')) out.push({ level: lvl(p), source: 'investments', text: `investment analytics are ${age} days old — is the ledger-dashboard timer running?` });
   }
 
   if (cfg.rules.length) {

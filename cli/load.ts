@@ -13,6 +13,7 @@ import { parse as parseYaml } from 'yaml';
 import { AlertConfig, parseAlertConfig } from '../src/finance/alerts';
 import { BudgetBlock, parseBudgets } from '../src/finance/budgets';
 import { eventNote, EventNote } from '../src/finance/events';
+import { Analytics, analyticsPath, parseAnalytics } from '../src/finance/investments';
 import { DEFAULT_CONFIG } from '../src/finance/model';
 import { baseArgs, parserValuation, Runner, valuate, Valued } from '../src/finance/valuation';
 import { parse, TransactionCache } from '../src/parser';
@@ -65,6 +66,12 @@ export function readAlerts(vault: string, s: ISettings): AlertConfig {
   }
 }
 
+/** investments.json from investments.py, next to the price database. */
+export function readAnalytics(vault: string, s: ISettings): Analytics | undefined {
+  const file = join(vault, analyticsPath(s.priceDb));
+  return existsSync(file) ? parseAnalytics(readFileSync(file, 'utf8')) : undefined;
+}
+
 export const today = (): string => moment().format('YYYY-MM-DD');
 
 export async function load(vault: string): Promise<Loaded> {
@@ -80,6 +87,7 @@ export async function load(vault: string): Promise<Loaded> {
     valued = parserValuation(cache.transactions);
     note = `ledger-cli failed (${(e as Error).message.split('\n')[0]}); $ amounts only`;
   }
+  valued.analytics = readAnalytics(vault, settings);
   const { events, noteNames } = readNotes(vault);
   return { vault, settings, text, cache, valued, budgets: parseBudgets(text), alerts: readAlerts(vault, settings), events, noteNames, note, ms: Date.now() - t0 };
 }

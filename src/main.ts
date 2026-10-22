@@ -1,6 +1,7 @@
 import { getTransactionCache, LedgerModifier } from './file-interface';
 import { FinanceAlertsBlock, FinanceDashboardBlock } from './finance/blocks';
 import { EventBlock, EventsBlock } from './finance/eventBlocks';
+import { analyticsPath } from './finance/investments';
 import { FinanceService } from './finance/service';
 import { billIcon } from './graphics';
 import { LedgerView, LedgerViewType } from './ledgerview';
@@ -83,7 +84,8 @@ export default class LedgerPlugin extends Plugin {
     );
     this.registerEvent(
       this.app.vault.on('modify', (file: TAbstractFile) => {
-        if (file.path === normalizePath(this.settings.priceDb)) {
+        const prices = normalizePath(this.settings.priceDb);
+        if (file.path === prices || file.path === analyticsPath(prices)) {
           this.finance.invalidate();
         }
       }),
