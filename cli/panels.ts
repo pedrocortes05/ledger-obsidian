@@ -3,9 +3,9 @@
 import { FinanceAlert } from '../src/finance/alerts';
 import type { Goal } from '../src/finance/goals';
 import { FinanceModel, TxRow } from '../src/finance/model';
-import { signedPct, signedUsd, usd, vsHolding } from '../src/finance/investments';
+import { signedPct, signedUsd, Ticker, usd, vsHolding, WINDOWS } from '../src/finance/investments';
 import { Register, txKey } from '../src/finance/register';
-import { bar, BLOCKS, bold, box, C, cut, dayMonth, dim, faint, fg, pad, padStart, PALETTE, RGB, sparkline, vis } from './term';
+import { bar, BLOCKS, bold, box, C, cut, dayMonth, dim, faint, fg, inverse, pad, padStart, PALETTE, RGB, sparkline, vis } from './term';
 
 export interface Ctx {
   m: FinanceModel;
@@ -199,7 +199,8 @@ export function networthBox(c: Ctx, w: number, h: number): string[] {
 
 // ------------------------------------------------------------------ lists
 
-export function investmentsBox(c: Ctx, w: number): string[] {
+/** Brokers and, unless `tickers` is false (the Investments tab lists them itself), each ticker. */
+export function investmentsBox(c: Ctx, w: number, tickers = true): string[] {
   const hs = c.m.holdings;
   if (!hs.length) return [];
   const inner = w - 4;
@@ -218,7 +219,7 @@ export function investmentsBox(c: Ctx, w: number): string[] {
   })];
   // Per ticker, across brokers (held at two, it is still one row), with its
   // distance from the 52-week high and its target when investments.json has them.
-  const ps = c.m.positions;
+  const ps = tickers ? c.m.positions : [];
   const A = c.m.analytics;
   if (ps.length) lines.push(faint('─'.repeat(inner)));
   for (const p of ps) {
@@ -325,6 +326,126 @@ export function tradesBox(c: Ctx, w: number, n: number, offset = 0): string[] {
   }
   const range = shown < ts.length ? `${from + 1}–${Math.min(ts.length, from + shown)} of ${ts.length} · ` : '';
   return box('TRADES', lines, w, dim(`${range}USD · vs holding: + = selling was the better call`));
+}
+
+const STATUS_LABEL: Record<Ticker['status'], string> = { held: 'Held', watch: 'Watching', past: 'Previously owned' };
+
+/** Held, watched and once-owned tickers, in that order: what the Tickers box lists and ↑↓ selects. */
+export const tickerList = (c: Ctx): Ticker[] => {
+  const ts = c.m.analytics?.tickers ?? [];
+  return (['held', 'watch', 'past'] as const).flatMap((s) => ts.filter((t) => t.status === s));
+};
+
+/** Every ticker with its price moves and your result; ↵ opens the selected one. */
+export function tickersBox(c: Ctx, w: number, n: number, selected: number, focus: boolean): string[] {
+  const ts = tickerList(c);
+  if (!ts.length) return [];
+  const inner = w - 4;
+  const up = (v: number | null | undefined) => (v == null ? C.muted : v >= 0 ? C.income : C.bad);
+  const cell = (v: number | null | undefined, width: number) => padStart(fg(up(v), signedPct(v, 0)), width);
+  const rows: string[] = [faint(`  ${pad('', 6)}${padStart('price', 10)}${padStart('1M', 7)}${padStart('1Y', 7)}${padStart('52w', 7)}${padStart('your result', 15)}`)];
+  const index: number[] = [-1];
+  let group = '';
+  ts.forEach((t, i) => {
+    if (t.status !== group) {
+      group = t.status;
+      rows.push(dim(STATUS_LABEL[t.status]));
+      index.push(-1);
+    }
+    const sel = i === selected;
+    const result = t.mine ? fg(up(t.mine.total), `${signedUsd(t.mine.total).replace(' USD', '')} ${signedPct(t.mine.totalPct, 0)}`) : faint('—');
+    const line = `${sel ? fg(C.accent, '▸') : ' '} ${pad(bold(t.sym), 6)}${padStart(t.price == null ? '—' : t.price.toLocaleString('en-US', { maximumFractionDigits: 2 }), 10)}` +
+      `${cell(t.change['1M'], 7)}${cell(t.change['1Y'], 7)}${cell(t.drawdown, 7)}${padStart(result, 15)}`;
+    rows.push(sel && focus ? inverse(pad(line, inner)) : line);
+    index.push(i);
+  });
+  // Keep the selection in view when the list is taller than the box.
+  const room = Math.max(3, n - 2);
+  const at = index.indexOf(selected);
+  const start = rows.length <= room ? 0 : Math.max(0, Math.min(rows.length - room, at - Math.floor(room / 2)));
+  return box('TICKERS', rows.slice(start, start + room), w, dim('↑↓ select · ↵ open · USD'));
+}
+
+/** One ticker: price moves against the benchmark, a chart with your buys and sales, and your whole history. */
+export function tickerPage(c: Ctx, w: number, rows: number, t: Ticker): string[] {
+  const A = c.m.analytics!;
+  const B = A.benchmark;
+  const inner = w - 4;
+  const up = (v: number | null | undefined) => (v == null ? C.muted : v >= 0 ? C.income : C.bad);
+  const lines: string[] = [];
+  const price = t.price == null ? '—' : `${t.price.toLocaleString('en-US', { maximumFractionDigits: 2 })} USD`;
+  lines.push(spread(`${bold(price)}${t.high52 ? faint(`  52-week high ${t.high52.toLocaleString('en-US', { maximumFractionDigits: 2 })} `) + fg(up(t.drawdown), signedPct(t.drawdown, 0)) : ''}`,
+    t.status === 'held' ? faint(`you hold ${qty(t.qty)}`) : faint(STATUS_LABEL[t.status].toLowerCase()), inner));
+
+  lines.push('');
+  lines.push(`${pad('', 8)}${WINDOWS.map((k) => padStart(faint(k), 8)).join('')}`);
+  lines.push(`${pad(t.sym, 8)}${WINDOWS.map((k) => padStart(fg(up(t.change[k]), signedPct(t.change[k])), 8)).join('')}`);
+  if (A.benchChange && t.sym !== B) lines.push(`${pad(B, 8)}${WINDOWS.map((k) => padStart(fg(up(A.benchChange![k]), signedPct(A.benchChange![k])), 8)).join('')}`);
+
+  // Price chart, three years weekly; your buys ▲ and sales ▼ under it.
+  const fixedBelow = t.mine ? 10 + Math.min(t.events.length, 12) : 2;
+  const h = Math.max(5, Math.min(14, rows - lines.length - fixedBelow - 6));
+  if (t.series.length > 1) {
+    lines.push('');
+    const labelW = 8;
+    const cols = Math.max(2, inner - labelW);
+    const at = (i: number) => t.series[Math.round((i / Math.max(1, cols - 1)) * (t.series.length - 1))];
+    const pts = Array.from({ length: cols }, (_, i) => at(i)[1]);
+    const lo = Math.min(...pts);
+    const hi = Math.max(...pts);
+    const span = hi - lo || 1;
+    for (let r = h - 1; r >= 0; r--) {
+      let s = '';
+      for (const p of pts) {
+        const level = ((p - lo) / span) * h - r;
+        s += fg(C.c1, level >= 1 ? '█' : level <= 0 ? ' ' : BLOCKS[Math.max(0, Math.round(level * 8) - 1)]);
+      }
+      const label = r === h - 1 ? hi.toFixed(hi < 100 ? 2 : 0) : r === 0 ? lo.toFixed(lo < 100 ? 2 : 0) : '';
+      lines.push(`${padStart(faint(label), labelW - 1)} ${s}`);
+    }
+    const first = t.series[0][0];
+    const last = t.series[t.series.length - 1][0];
+    const marks = Array.from({ length: cols }, () => ' ');
+    const t0 = Date.parse(first);
+    const t1 = Date.parse(last);
+    for (const e of t.events) {
+      const x = Math.round(((Date.parse(e.date) - t0) / Math.max(1, t1 - t0)) * (cols - 1));
+      if (x < 0 || x >= cols) continue;
+      marks[x] = e.type === 'buy' ? fg(C.income, '▲') : fg(C.bad, '▼');
+    }
+    lines.push(`${' '.repeat(labelW)}${marks.join('')}`);
+    lines.push(`${' '.repeat(labelW)}${spread(faint(`${MON[Number(first.slice(5, 7)) - 1]} ${first.slice(2, 4)}`), faint(`${MON[Number(last.slice(5, 7)) - 1]} ${last.slice(2, 4)}`), cols)}`);
+    if (t.events.length) lines.push(`${' '.repeat(labelW)}${fg(C.income, '▲')} ${dim('you bought')}  ${fg(C.bad, '▼')} ${dim('you sold')}  ${faint('price in USD, split-adjusted')}`);
+  }
+
+  const M = t.mine;
+  if (M) {
+    lines.push('');
+    lines.push(spread(`${faint('your result')} ${fg(up(M.total), `${signedUsd(M.total)} ${signedPct(M.totalPct)}`)}`,
+      faint(`${M.buys} buys · ${M.sales} sales since ${dayMonth(M.firstBuy)} ${M.firstBuy.slice(2, 4)}`), inner));
+    lines.push(`  ${faint('put in')} ${usd(M.cost)}  ${faint('got back')} ${usd(M.proceeds)}${t.qty ? `  ${faint('worth now')} ${usd(M.total - M.proceeds + M.cost)}` : ''}`);
+    lines.push(`  ${faint('realized')} ${fg(up(M.realized), signedUsd(M.realized))}  ${faint('unrealized')} ${fg(up(M.unrealized), signedUsd(M.unrealized))}`);
+    if (M.neverSold !== null) {
+      lines.push(spread(`  ${faint('had you never sold')} ${fg(up(M.neverSold), signedUsd(M.neverSold))}`,
+        `${faint('your selling added')} ${fg(up(M.tradingEffect), signedUsd(M.tradingEffect))}`, inner));
+    }
+    lines.push(spread(`  ${faint(`${B} with the same money, same days`)} ${fg(up(M.benchGain), signedUsd(M.benchGain))}`,
+      `${faint(`vs ${B}`)} ${fg(up(M.vsBenchmark), signedUsd(M.vsBenchmark))}`, inner));
+    lines.push('');
+    lines.push(faint(`${pad('date', 11)}${pad('', 6)}${padStart('shares', 10)}${padStart('price', 11)}${padStart('amount', 12)}`));
+    const room = Math.max(1, rows - lines.length - 3);
+    const evs = [...t.events].reverse();
+    for (const e of evs.slice(0, room)) {
+      const kind = e.type === 'buy' ? fg(C.income, 'buy') : e.type === 'sell' ? fg(C.bad, 'sell') : fg(C.muted, 'out');
+      lines.push(`${pad(faint(`${dayMonth(e.date)} ${e.date.slice(2, 4)}`), 11)}${pad(kind, 6)}${padStart(qty(e.qty), 10)}` +
+        `${padStart(e.price == null ? '—' : e.price.toFixed(2), 11)}${padStart(Math.round(e.amount).toLocaleString('en-US'), 12)}`);
+    }
+    if (evs.length > room) lines.push(faint(`… ${evs.length - room} older`));
+  } else {
+    lines.push('');
+    lines.push(faint(t.status === 'watch' ? 'On your watchlist: you have no trades in it. Edit watch: in the Alerts note.' : 'No trades.'));
+  }
+  return box(`TICKER · ${t.sym}`, lines, w, dim('esc back · ↑↓ next ticker'));
 }
 
 /** Savings goals: set aside / target, where the money is, and what's still needed. */

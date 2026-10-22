@@ -39,6 +39,7 @@ function model(plugin: LedgerPlugin, data: FinanceData, period: PeriodId): Finan
 export class FinanceDashboardBlock extends MarkdownRenderChild {
   private period: PeriodId;
   private tab: FinanceTab;
+  private ticker?: string;
   private data?: FinanceData;
   private error?: string;
   private alertConfig?: AlertConfig;
@@ -84,13 +85,15 @@ export class FinanceDashboardBlock extends MarkdownRenderChild {
       model: m,
       loading,
       tab: this.tab,
+      ticker: this.ticker,
       error: this.error,
       alerts,
       visible: new Set(plugin.settings.dashboardCards as CardId[]),
       goals: this.data && this.alertConfig ? goals(this.data.valued.balances, this.alertConfig.goals, todayISO()) : [],
     }, {
       period: (id) => { this.period = id; this.paint(); },
-      tab: (id) => { this.tab = id; this.paint(); },
+      tab: (id) => { this.tab = id; this.ticker = undefined; this.paint(); },
+      ticker: (sym) => { this.ticker = sym; this.paint(); },
       add: () => void plugin.openAddTransaction(),
       edit: (row: TxRow) => { const f = ledgerFile(); if (f) new LedgerModifier(plugin, f).openExpenseModal('modify', row.tx); },
       review: (row: TxRow) => { const f = ledgerFile(); if (f) void new LedgerModifier(plugin, f).removeTag(row.tx, DEFAULT_CONFIG.reviewTag); },

@@ -10,13 +10,15 @@ import type { Goal } from '../goals';
 import { CardId, presetOf, PRESETS } from '../cards';
 import { FinanceModel, PERIODS, PeriodId, TxRow } from '../model';
 import { button, el, ring, section, segmented, shape, shortDate, spark, svg } from './dom';
-import { signedPct, signedUsd, usd, vsHolding } from '../investments';
+import { signedPct, signedUsd, Ticker, usd, vsHolding, WINDOWS } from '../investments';
 
 export type FinanceTab = 'dashboard' | 'investments';
 
 export interface FinanceActions {
   period(id: PeriodId): void;
   tab(id: FinanceTab): void;
+  /** Opens a ticker's page on the Investments tab, or closes it. */
+  ticker(sym?: string): void;
   add(): void;
   edit(row: TxRow): void;
   review(row: TxRow): void;
@@ -31,6 +33,8 @@ export interface FinanceInput {
   loading?: string;
   /** Investments shows holdings, performance and trades from investments.json. */
   tab?: FinanceTab;
+  /** The ticker whose page is open on the Investments tab. */
+  ticker?: string;
   error?: string;
   alerts: FinanceAlert[];
   visible: Set<CardId>;
@@ -228,7 +232,7 @@ function networthCard(root: HTMLElement, m: FinanceModel) {
   el(legend, 'span', 'lg-key is-invested', 'Invested');
 }
 
-function investmentsCard(root: HTMLElement, m: FinanceModel) {
+function investmentsCard(root: HTMLElement, m: FinanceModel, tickers = true) {
   if (!m.holdings.length) return;
   const s = section(root, 'Investments');
   const card = el(s, 'div', 'lg-card');
@@ -248,9 +252,10 @@ function investmentsCard(root: HTMLElement, m: FinanceModel) {
     el(row, 'span', `lg-holding-gain ${g >= 0 ? 'is-up' : 'is-down'}`, h.basis ? `${pct(g)} · ${money(h.market - h.basis)}` : '');
   });
   // Per ticker, across brokers (held at two, it is still one row).
-  if (m.positions.length) el(card, 'div', 'lg-positions-sep');
+  const positions = tickers ? m.positions : [];
+  if (positions.length) el(card, 'div', 'lg-positions-sep');
   const A = m.analytics;
-  m.positions.forEach((p) => {
+  positions.forEach((p) => {
     const row = el(card, 'div', 'lg-holding lg-position');
     el(row, 'span', 'lg-position-qty', p.qty.toLocaleString('en-US', { maximumFractionDigits: 4 }));
     const name = el(row, 'span', 'lg-holding-name', p.commodity);
@@ -432,12 +437,155 @@ function recentCard(root: HTMLElement, m: FinanceModel, a: FinanceActions) {
 // ------------------------------------------------------------------ main
 
 /** The Investments tab: performance on the left, holdings and every trade on the right. */
-export function renderInvestments(root: HTMLElement, m: FinanceModel): void {
+export function renderInvestments(root: HTMLElement, m: FinanceModel, ticker?: string, openTicker?: (sym?: string) => void): void {
+  const open = openTicker ?? (() => undefined);
+  const t = ticker ? m.analytics?.tickers?.find((x) => x.sym === ticker) : undefined;
+  if (t) {
+    tickerPageCard(root, m, t, open);
+    return;
+  }
   const cols = el(root, 'div', 'lg-cols');
   performanceCard(el(cols, 'div', 'lg-col'), m);
   const right = el(cols, 'div', 'lg-col');
-  investmentsCard(right, m);
+  investmentsCard(right, m, false);
+  tickersCard(right, m, openTicker ? open : undefined);
   tradesCard(right, m);
+}
+
+const STATUS_LABEL: Record<Ticker['status'], string> = { held: 'Held', watch: 'Watching', past: 'Previously owned' };
+const priceText = (v: number | null) => (v == null ? '—' : v.toLocaleString('en-US', { maximumFractionDigits: 2 }));
+
+/** Held, watched and once-owned tickers with their moves and your result; a click opens one. */
+function tickersCard(root: HTMLElement, m: FinanceModel, open?: (sym: string) => void) {
+  const ts = m.analytics?.tickers ?? [];
+  if (!ts.length) return;
+  const s = section(root, 'Tickers');
+  const card = el(s, 'div', 'lg-card');
+  const t = el(card, 'table', 'lg-table');
+  const head = el(t, 'tr');
+  ['', 'Price', '1M', '1Y', '52w', 'Your result'].forEach((h, i) => el(head, 'th', i ? 'is-num' : '', h));
+  for (const status of ['held', 'watch', 'past'] as const) {
+    const group = ts.filter((x) => x.status === status);
+    if (!group.length) continue;
+    el(el(t, 'tr', 'lg-group'), 'td', 'lg-muted lg-small', STATUS_LABEL[status]).setAttribute('colspan', '6');
+    for (const x of group) {
+      const row = el(t, 'tr', open ? 'is-clickable' : '');
+      if (open) row.addEventListener('click', () => open(x.sym));
+      el(row, 'td', 'lg-strong', x.sym);
+      el(row, 'td', 'is-num', priceText(x.price));
+      el(row, 'td', `is-num ${upDown(x.change['1M'])}`, signedPct(x.change['1M'], 0));
+      el(row, 'td', `is-num ${upDown(x.change['1Y'])}`, signedPct(x.change['1Y'], 0));
+      el(row, 'td', `is-num ${upDown(x.drawdown)}`, signedPct(x.drawdown, 0));
+      el(row, 'td', `is-num ${upDown(x.mine?.total)}`, x.mine ? `${signedUsd(x.mine.total)} · ${signedPct(x.mine.totalPct, 0)}` : '—');
+    }
+  }
+  el(card, 'div', 'lg-muted lg-small', `Watchlist: watch: under investments: in the Alerts note.${open ? ' Click a ticker for its page.' : ''}`);
+}
+
+/** One ticker: price moves against the benchmark, a chart with your buys and sales, and your history. */
+function tickerPageCard(root: HTMLElement, m: FinanceModel, t: Ticker, open: (sym?: string) => void) {
+  const A = m.analytics!;
+  const B = A.benchmark;
+  const bar = el(root, 'div', 'lg-ticker-bar');
+  button(bar, '← Investments', () => open(undefined), 'ghost');
+  const list = A.tickers ?? [];
+  const i = list.findIndex((x) => x.sym === t.sym);
+  if (i > 0) button(bar, `‹ ${list[i - 1].sym}`, () => open(list[i - 1].sym), 'plain');
+  if (i >= 0 && i < list.length - 1) button(bar, `${list[i + 1].sym} ›`, () => open(list[i + 1].sym), 'plain');
+
+  const s = section(root, `${t.sym} · ${STATUS_LABEL[t.status]}`);
+  const card = el(s, 'div', 'lg-card');
+  const stats = el(card, 'div', 'lg-perf-stats');
+  const stat = (label: string, value: string, cls: string, sub: string) => {
+    const b = el(stats, 'div', 'lg-perf-stat');
+    el(b, 'div', 'lg-stat-label', label);
+    el(b, 'div', `lg-stat-value ${cls}`, value);
+    el(b, 'div', 'lg-stat-sub', sub);
+  };
+  stat('Price', `${priceText(t.price)} USD`, '', t.status === 'held' ? `you hold ${t.qty.toLocaleString('en-US', { maximumFractionDigits: 4 })}` : STATUS_LABEL[t.status].toLowerCase());
+  stat('From 52-week high', signedPct(t.drawdown, 0), upDown(t.drawdown), t.high52 ? `high ${priceText(t.high52)} USD` : '');
+  stat('1 year', signedPct(t.change['1Y']), upDown(t.change['1Y']), `${B} ${signedPct(A.benchChange?.['1Y'])}`);
+  if (t.mine) stat('Your result', signedUsd(t.mine.total), upDown(t.mine.total), `${signedPct(t.mine.totalPct)} on ${usd(t.mine.cost)} put in`);
+
+  // Price, three years weekly, with your buys and sales.
+  const pts = t.series;
+  if (pts.length > 2) {
+    const W = 600;
+    const H = 170;
+    const vals = pts.map((p) => p[1]);
+    const lo = Math.min(...vals) * 0.97;
+    const hi = Math.max(...vals) * 1.03;
+    const t0 = Date.parse(pts[0][0]);
+    const t1 = Date.parse(pts[pts.length - 1][0]);
+    const x = (d: string) => ((Date.parse(d) - t0) / Math.max(1, t1 - t0)) * W;
+    const y = (v: number) => H - ((v - lo) / (hi - lo)) * H;
+    const chart = svg(card, W, H + 18, 'lg-chart');
+    const line = pts.map((p, k) => `${k ? 'L' : 'M'}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(' ');
+    shape(chart, 'path', { d: `${line} L${W},${H} L0,${H} Z`, class: 'lg-area lg-area-portfolio' });
+    shape(chart, 'path', { d: line, class: 'lg-line lg-line-portfolio' });
+    for (const e of t.events) {
+      const ex = x(e.date);
+      if (ex < 0 || ex > W || e.price == null) continue;
+      const ey = Math.min(H, Math.max(0, y(e.price)));
+      const dot = shape(chart, 'circle', { cx: ex.toFixed(1), cy: ey.toFixed(1), r: 4, class: `lg-trade-dot is-${e.type}` });
+      const tip = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+      tip.textContent = `${e.date} ${e.type} ${e.qty} at ${e.price.toFixed(2)} USD`;
+      dot.appendChild(tip);
+    }
+    [pts[0][0], pts[Math.floor(pts.length / 2)][0], pts[pts.length - 1][0]].forEach((d) => {
+      const label = shape(chart, 'text', { x: Math.min(W - 20, Math.max(20, x(d))), y: H + 14, 'text-anchor': 'middle', class: 'lg-axis' });
+      label.textContent = `${monthLabel(d.slice(0, 7))} ${d.slice(2, 4)}`;
+    });
+    const legend = el(card, 'div', 'lg-legend');
+    el(legend, 'span', 'lg-key is-portfolio', 'Price (USD, split-adjusted)');
+    if (t.events.length) {
+      el(legend, 'span', 'lg-key is-buy', 'You bought');
+      el(legend, 'span', 'lg-key is-sell', 'You sold');
+    }
+  }
+
+  const ct = el(card, 'table', 'lg-table');
+  const ch = el(ct, 'tr');
+  el(ch, 'th', '', 'Change');
+  WINDOWS.forEach((k) => el(ch, 'th', 'is-num', k));
+  const rows: [string, Record<string, number | null> | undefined][] = [[t.sym, t.change]];
+  if (t.sym !== B) rows.push([B, A.benchChange]);
+  for (const [label, ch2] of rows) {
+    const tr = el(ct, 'tr');
+    el(tr, 'td', '', label);
+    WINDOWS.forEach((k) => el(tr, 'td', `is-num ${upDown(ch2?.[k])}`, signedPct(ch2?.[k])));
+  }
+
+  const M = t.mine;
+  if (!M) {
+    el(card, 'div', 'lg-muted lg-small', t.status === 'watch' ? 'On your watchlist; no trades in it.' : 'No trades.');
+    return;
+  }
+  const hs = section(root, 'Your history');
+  const hc = el(hs, 'div', 'lg-card');
+  const line = (parts: [string, string, string?][]) => {
+    const row = el(hc, 'div', 'lg-vs');
+    parts.forEach(([label, value, cls]) => {
+      el(row, 'span', 'lg-muted', `${label} `);
+      el(row, 'b', cls ?? '', `${value}   `);
+    });
+  };
+  line([['Put in', usd(M.cost)], ['got back', usd(M.proceeds)], ...(t.qty ? [['worth now', usd(M.total - M.proceeds + M.cost)] as [string, string]] : [])]);
+  line([['Realized', signedUsd(M.realized), upDown(M.realized)], ['unrealized', signedUsd(M.unrealized), upDown(M.unrealized)], ['total', `${signedUsd(M.total)} (${signedPct(M.totalPct)})`, upDown(M.total)]]);
+  if (M.neverSold !== null) line([['Had you never sold', signedUsd(M.neverSold), upDown(M.neverSold)], ['your selling added', signedUsd(M.tradingEffect), upDown(M.tradingEffect)]]);
+  line([[`${B} with the same money on the same days`, signedUsd(M.benchGain), upDown(M.benchGain)], [`vs ${B}`, signedUsd(M.vsBenchmark), upDown(M.vsBenchmark)]]);
+  const et = el(hc, 'table', 'lg-table');
+  const eh = el(et, 'tr');
+  ['Date', '', 'Shares', 'Price', 'Amount'].forEach((h, k) => el(eh, 'th', k > 1 ? 'is-num' : '', h));
+  for (const e of [...t.events].reverse()) {
+    const tr = el(et, 'tr');
+    el(tr, 'td', 'lg-muted', `${shortDate(e.date, false)} ${e.date.slice(2, 4)}`);
+    el(tr, 'td', e.type === 'buy' ? 'is-up' : e.type === 'sell' ? 'is-down' : 'lg-muted', e.type);
+    el(tr, 'td', 'is-num', e.qty.toLocaleString('en-US', { maximumFractionDigits: 4 }));
+    el(tr, 'td', 'is-num', e.price == null ? '—' : e.price.toFixed(2));
+    el(tr, 'td', 'is-num', usd(e.amount));
+  }
+  el(hc, 'div', 'lg-muted lg-small', `${M.buys} buys and ${M.sales} sales since ${shortDate(M.firstBuy, false)} ${M.firstBuy.slice(0, 4)}. "Had you never sold" keeps every share you bought until today.`);
 }
 
 export function renderFinance(root: HTMLElement, input: FinanceInput, a: FinanceActions): void {
@@ -461,7 +609,7 @@ export function renderFinance(root: HTMLElement, input: FinanceInput, a: Finance
   }
   if (m.analytics) segmented<FinanceTab>(el(root, 'div', 'lg-tabs'), [['dashboard', 'Dashboard'], ['investments', 'Investments']], input.tab ?? 'dashboard', a.tab);
   if (input.tab === 'investments' && m.analytics) {
-    renderInvestments(root, m);
+    renderInvestments(root, m, input.ticker, a.ticker);
     if (input.loading) el(root, 'div', 'lg-muted lg-small', input.loading);
     return;
   }

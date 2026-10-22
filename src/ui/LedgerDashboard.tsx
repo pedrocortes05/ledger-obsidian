@@ -525,11 +525,12 @@ const openAlert = (a: FinanceAlert, state: DashboardState): boolean => {
 /** The finance dashboard's Investments tab (performance, holdings, trades), drawn by the same DOM code. */
 const InvestmentsTab: React.FC<{ model: FinanceModel }> = ({ model }): JSX.Element => {
   const ref = React.useRef<HTMLDivElement>(null);
+  const [ticker, setTicker] = React.useState<string | undefined>();
   React.useEffect(() => {
     if (!ref.current) return;
     ref.current.replaceChildren();
-    renderInvestments(ref.current, model);
-  }, [model]);
+    renderInvestments(ref.current, model, ticker, setTicker);
+  }, [model, ticker]);
   return <div className="lg-dash" ref={ref} />;
 };
 

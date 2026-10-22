@@ -1526,6 +1526,16 @@ body {
 .lg-table tr:last-child td { border-bottom: none; }
 .lg-table .is-num { text-align: right; }
 .lg-strong { font-weight: 700; }
+.lg-table tr.is-clickable { cursor: pointer; }
+.lg-table tr.is-clickable:hover td { background: var(--background-modifier-hover); }
+.lg-table tr.lg-group td { padding-top: 10px; border-bottom: none; }
+.lg-ticker-bar { display: flex; gap: 6px; align-items: center; }
+.lg-trade-dot { stroke: var(--lg-surface); stroke-width: 1.5; }
+.lg-trade-dot.is-buy { fill: var(--lg-income); }
+.lg-trade-dot.is-sell { fill: var(--lg-bad); }
+.lg-trade-dot.is-out { fill: var(--text-muted); }
+.lg-key.is-buy::before { background: var(--lg-income); border-radius: 50%; }
+.lg-key.is-sell::before { background: var(--lg-bad); border-radius: 50%; }
 .lg-c0 { background: #3da9ff; } .lg-c1 { background: #bf5af2; } .lg-c2 { background: #ffd60a; }
 .lg-c3 { background: #2ee59d; } .lg-c4 { background: #ff7a1a; } .lg-c5 { background: #ff6482; }
 

@@ -47,6 +47,49 @@ export interface Trade {
   sinceSold: number | null; // + = the shares are worth more now than they sold for
 }
 
+export type Window = '1D' | '1W' | '1M' | '3M' | 'YTD' | '1Y' | '3Y';
+export const WINDOWS: Window[] = ['1D', '1W', '1M', '3M', 'YTD', '1Y', '3Y'];
+
+export interface TickerEvent {
+  date: string;
+  type: 'buy' | 'sell' | 'out'; // out: spent or sent away, valued at market
+  qty: number;
+  price: number | null;
+  amount: number;
+}
+
+/** Your whole history with one ticker, in USD. */
+export interface TickerMine {
+  firstBuy: string;
+  cost: number; // everything paid for it
+  proceeds: number; // everything it brought back
+  realized: number;
+  unrealized: number;
+  total: number; // proceeds + value now − cost
+  totalPct: number | null;
+  neverSold: number | null; // had every share bought been kept
+  tradingEffect: number | null; // total − neverSold: what the selling (and rebuying) did
+  benchGain: number; // the benchmark bought with each lot's money, held as long
+  vsBenchmark: number;
+  sales: number;
+  buys: number;
+}
+
+/** A ticker held, watched or once owned. Prices are in today's shares (split-adjusted). */
+export interface Ticker {
+  sym: string;
+  status: 'held' | 'watch' | 'past';
+  watch: boolean;
+  qty: number;
+  price: number | null;
+  high52: number | null;
+  drawdown: number | null;
+  change: Record<Window, number | null>;
+  series: [string, number][]; // weekly, three years
+  events: TickerEvent[];
+  mine: TickerMine | null;
+}
+
 export interface YearSummary {
   year: number;
   startValue: number;
@@ -94,6 +137,9 @@ export interface Analytics {
   signals: Signal[];
   trades: Trade[];
   years: YearSummary[];
+  tickers?: Ticker[];
+  /** The benchmark's change over the same windows as Ticker.change. */
+  benchChange?: Record<Window, number | null>;
 }
 
 /** investments.json sits next to the price database. */
@@ -109,6 +155,7 @@ export function parseAnalytics(text: string | undefined): Analytics | undefined 
     a.positions ??= [];
     a.years ??= [];
     a.periods ??= [];
+    a.tickers ??= [];
     return a;
   } catch {
     return undefined;
@@ -116,8 +163,11 @@ export function parseAnalytics(text: string | undefined): Analytics | undefined 
 }
 
 /** +12.3% / −4.0% / — */
-export const signedPct = (v: number | null | undefined, digits = 1): string =>
-  v === null || v === undefined || Number.isNaN(v) ? '—' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(digits)}%`;
+export const signedPct = (v: number | null | undefined, digits = 1): string => {
+  if (v === null || v === undefined || Number.isNaN(v)) return '—';
+  const n = Math.abs(v).toFixed(digits);
+  return Number(n) === 0 ? `${n}%` : `${v >= 0 ? '+' : '−'}${n}%`;
+};
 
 /** +1,234 USD / −56 USD / — */
 export const signedUsd = (v: number | null | undefined): string =>
