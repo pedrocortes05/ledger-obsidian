@@ -3,7 +3,7 @@
 import { FinanceAlert } from '../src/finance/alerts';
 import type { Goal } from '../src/finance/goals';
 import { FinanceModel, TxRow } from '../src/finance/model';
-import { signedPct, signedUsd, Ticker, usd, vsHolding, WINDOWS } from '../src/finance/investments';
+import { GAIN_PARTS, signedPct, signedUsd, Ticker, usd, vsHolding, WINDOWS } from '../src/finance/investments';
 import { Register, txKey } from '../src/finance/register';
 import { bar, BLOCKS, bold, box, C, cut, dayMonth, dim, faint, fg, inverse, pad, padStart, PALETTE, RGB, sparkline, vis } from './term';
 
@@ -251,6 +251,10 @@ export function performanceBox(c: Ctx, w: number, h: number): string[] {
     spread(`${bold(usd(S.value))}  ${fg(up(S.gain), signedUsd(S.gain))} ${faint(`on ${usd(S.invested)} deposited`)}`, faint(`since ${dayMonth(S.since)} ${S.since.slice(2, 4)}`), inner),
     spread(`vs ${B} ${fg(up(S.vsBenchmark), signedUsd(S.vsBenchmark))}`, `${faint('per year')} ${fg(up(S.xirr), signedPct(S.xirr))} ${faint(`${B} ${signedPct(S.benchXirr)}`)}`, inner),
   ];
+  // The gain split: what sales locked in, what holdings are up, and the rest.
+  if (S.gainParts) {
+    lines.push(GAIN_PARTS.map(([k, label]) => `${faint(label)} ${fg(up(S.gainParts![k]), signedUsd(S.gainParts![k]).replace(' USD', ''))}`).join('  '));
+  }
 
   // Portfolio as bars, the benchmark as ▬, deposits as ·.
   const labelW = 8;

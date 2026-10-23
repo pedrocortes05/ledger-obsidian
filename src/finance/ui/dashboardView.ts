@@ -10,7 +10,7 @@ import type { Goal } from '../goals';
 import { CardId, presetOf, PRESETS } from '../cards';
 import { FinanceModel, PERIODS, PeriodId, TxRow } from '../model';
 import { button, el, ring, section, segmented, shape, shortDate, spark, svg } from './dom';
-import { signedPct, signedUsd, Ticker, usd, vsHolding, WINDOWS } from '../investments';
+import { GAIN_PARTS, signedPct, signedUsd, Ticker, usd, vsHolding, WINDOWS } from '../investments';
 
 export type FinanceTab = 'dashboard' | 'investments';
 
@@ -305,6 +305,15 @@ function performanceCard(root: HTMLElement, m: FinanceModel) {
   stat('Gain', signedUsd(S.gain), upDown(S.gain), `on ${usd(S.invested)} deposited`);
   stat(`vs ${B}`, signedUsd(S.vsBenchmark), upDown(S.vsBenchmark), `${B} with the same deposits`);
   stat('Per year', signedPct(S.xirr), upDown(S.xirr), `${B} ${signedPct(S.benchXirr)}`);
+  // The gain split: what sales locked in, what holdings are up, and the rest.
+  if (S.gainParts) {
+    const parts = el(card, 'div', 'lg-vs lg-gain-parts');
+    el(parts, 'span', 'lg-muted', 'Gain = ');
+    GAIN_PARTS.forEach(([k, label], i) => {
+      el(parts, 'span', 'lg-muted', `${i ? ' · ' : ''}${label} `);
+      el(parts, 'b', upDown(S.gainParts![k]), cellUsd(S.gainParts![k]));
+    });
+  }
 
   const pts = A.series;
   if (pts.length > 2) {

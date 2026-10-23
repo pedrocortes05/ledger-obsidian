@@ -144,6 +144,8 @@ export interface Analytics {
     invested: number;
     gain: number;
     gainPct: number | null;
+    /** The gain split: realized (sales), unrealized (held vs cost), dividends after tax, fees, other. */
+    gainParts?: Record<GainPart, number>;
     xirr: number | null;
     twr: number;
     benchValue: number;
@@ -163,6 +165,9 @@ export interface Analytics {
   /** The benchmark's change over the same windows as Ticker.change. */
   benchChange?: Record<Window, number | null>;
 }
+
+export type GainPart = 'realized' | 'unrealized' | 'dividends' | 'fees' | 'other';
+export const GAIN_PARTS: [GainPart, string][] = [['realized', 'realized'], ['unrealized', 'unrealized'], ['dividends', 'dividends'], ['fees', 'fees'], ['other', 'other']];
 
 /** investments.json sits next to the price database. */
 export const analyticsPath = (priceDb: string): string => priceDb.replace(/[^/]*$/, 'investments.json');

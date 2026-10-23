@@ -109,8 +109,8 @@ function investLayout(c: P.Ctx, cols: number, rows: number, full: boolean, offse
   if (open) return [header, ...P.tickerPage(c, Math.min(W, 140), full ? 60 : avail, open)];
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
   const nTickers = P.tickerList(c).length + 4;
-  // performanceBox is its chart height plus 14 lines and one per year.
-  const fixed = 14 + (A?.years.length ?? 0);
+  // performanceBox is its chart height plus 15 lines and one per year.
+  const fixed = 15 + (A?.years.length ?? 0);
   if (W >= 150 && A) {
     const lw = Math.floor(W * 0.55);
     const rw = W - lw - 1;
