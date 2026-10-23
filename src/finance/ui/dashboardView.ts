@@ -278,6 +278,12 @@ function investmentsCard(root: HTMLElement, m: FinanceModel, tickers = true) {
   }
 }
 
+/** A table that scrolls sideways inside its card on a narrow screen instead of widening the page. */
+const tableIn = (parent: HTMLElement) => el(el(parent, 'div', 'lg-table-wrap'), 'table', 'lg-table');
+/** Table cells drop the unit; the header or footer says USD. */
+const cellUsd = (v: number | null | undefined) => signedUsd(v).replace(' USD', '');
+const cellNum = (v: number) => usd(v).replace(' USD', '');
+
 const upDown = (v: number | null | undefined) => (v == null ? '' : v >= 0 ? 'is-up' : 'is-down');
 
 /** Portfolio against the benchmark bought with the same money (investments.json, USD). */
@@ -327,7 +333,7 @@ function performanceCard(root: HTMLElement, m: FinanceModel) {
   }
 
   // Time-weighted: what the picks did, deposits taken out.
-  const t = el(card, 'table', 'lg-table');
+  const t = tableIn(card);
   const head = el(t, 'tr');
   el(head, 'th', '', 'Return');
   A.periods.forEach((p) => el(head, 'th', 'is-num', p.label));
@@ -347,16 +353,16 @@ function performanceCard(root: HTMLElement, m: FinanceModel) {
   el(peso, 'span', upDown(M.fromCurrency), money(M.fromCurrency));
 
   if (A.years.length) {
-    const yt = el(card, 'table', 'lg-table');
+    const yt = tableIn(card);
     const yh = el(yt, 'tr');
-    ['Year', 'Return', B, 'Deposits', 'Realized', 'Div.', 'Fees'].forEach((h, i) => el(yh, 'th', i ? 'is-num' : '', h));
+    ['Year', 'Return', B, 'Deposits USD', 'Realized', 'Div.', 'Fees'].forEach((h, i) => el(yh, 'th', i ? 'is-num' : '', h));
     for (const y of [...A.years].reverse()) {
       const tr = el(yt, 'tr');
       el(tr, 'td', '', String(y.year));
       el(tr, 'td', `is-num ${upDown(y.return)}`, signedPct(y.return));
       el(tr, 'td', `is-num ${upDown(y.benchmark)}`, signedPct(y.benchmark));
-      el(tr, 'td', 'is-num', usd(y.deposits));
-      el(tr, 'td', `is-num ${upDown(y.realized)}`, signedUsd(y.realized));
+      el(tr, 'td', 'is-num', cellNum(y.deposits));
+      el(tr, 'td', `is-num ${upDown(y.realized)}`, cellUsd(y.realized));
       el(tr, 'td', 'is-num', y.dividends.toFixed(2));
       el(tr, 'td', 'is-num', y.commissions.toFixed(2));
     }
@@ -377,17 +383,17 @@ function tradesCard(root: HTMLElement, m: FinanceModel) {
   el(top, 'b', upDown(realized), signedUsd(realized));
   el(top, 'span', 'lg-muted', ' · selling vs holding until today ');
   el(top, 'b', upDown(vs), signedUsd(vs));
-  const t = el(card, 'table', 'lg-table');
+  const t = tableIn(card);
   const head = el(t, 'tr');
-  ['Sold', '', 'Held', 'Gain', 'vs holding'].forEach((h, i) => el(head, 'th', i > 1 ? 'is-num' : '', h));
+  ['Sold', '', 'Held', 'Gain USD', 'vs holding'].forEach((h, i) => el(head, 'th', i > 1 ? 'is-num' : '', h));
   for (const tr of ts) {
     const row = el(t, 'tr');
     el(row, 'td', 'lg-muted', `${shortDate(tr.date, false)} ${tr.date.slice(2, 4)}`);
     el(row, 'td', 'lg-strong', tr.sym);
     el(row, 'td', 'is-num', tr.days === null ? '—' : `${tr.days} d`);
-    el(row, 'td', `is-num ${upDown(tr.gain)}`, `${signedUsd(tr.gain)} · ${signedPct(tr.return, 0)}`);
+    el(row, 'td', `is-num ${upDown(tr.gain)}`, `${cellUsd(tr.gain)} · ${signedPct(tr.return, 0)}`);
     const v = tr.sinceSold === null ? null : -tr.sinceSold;
-    el(row, 'td', `is-num ${upDown(v)}`, v === null ? '—' : signedUsd(v));
+    el(row, 'td', `is-num ${upDown(v)}`, v === null ? '—' : cellUsd(v));
   }
 }
 
@@ -461,9 +467,9 @@ function tickersCard(root: HTMLElement, m: FinanceModel, open?: (sym: string) =>
   if (!ts.length) return;
   const s = section(root, 'Tickers');
   const card = el(s, 'div', 'lg-card');
-  const t = el(card, 'table', 'lg-table');
+  const t = tableIn(card);
   const head = el(t, 'tr');
-  ['', 'Price', '1M', '1Y', '52w', 'Your result'].forEach((h, i) => el(head, 'th', i ? 'is-num' : '', h));
+  ['', 'Price', '1M', '1Y', '52w', 'Your result USD'].forEach((h, i) => el(head, 'th', i ? 'is-num' : '', h));
   for (const status of ['held', 'watch', 'past'] as const) {
     const group = ts.filter((x) => x.status === status);
     if (!group.length) continue;
@@ -476,7 +482,7 @@ function tickersCard(root: HTMLElement, m: FinanceModel, open?: (sym: string) =>
       el(row, 'td', `is-num ${upDown(x.change['1M'])}`, signedPct(x.change['1M'], 0));
       el(row, 'td', `is-num ${upDown(x.change['1Y'])}`, signedPct(x.change['1Y'], 0));
       el(row, 'td', `is-num ${upDown(x.drawdown)}`, signedPct(x.drawdown, 0));
-      el(row, 'td', `is-num ${upDown(x.mine?.total)}`, x.mine ? `${signedUsd(x.mine.total)} · ${signedPct(x.mine.totalPct, 0)}` : '—');
+      el(row, 'td', `is-num ${upDown(x.mine?.total)}`, x.mine ? `${cellUsd(x.mine.total)} · ${signedPct(x.mine.totalPct, 0)}` : '—');
     }
   }
   el(card, 'div', 'lg-muted lg-small', `Watchlist: watch: under investments: in the Alerts note.${open ? ' Click a ticker for its page.' : ''}`);
@@ -544,7 +550,7 @@ function tickerPageCard(root: HTMLElement, m: FinanceModel, t: Ticker, open: (sy
     }
   }
 
-  const ct = el(card, 'table', 'lg-table');
+  const ct = tableIn(card);
   const ch = el(ct, 'tr');
   el(ch, 'th', '', 'Change');
   WINDOWS.forEach((k) => el(ch, 'th', 'is-num', k));
@@ -577,17 +583,17 @@ function tickerPageCard(root: HTMLElement, m: FinanceModel, t: Ticker, open: (sy
     hstat('Cost basis', usd(H.cost), '', H.avg == null ? '' : `avg ${H.avg.toFixed(2)} USD a share`);
     hstat('Worth now', usd(H.value), '', `at ${priceText(t.price)} USD`);
     hstat('Unrealized', signedUsd(H.gain), upDown(H.gain), signedPct(H.gainPct));
-    const lt = el(wc, 'table', 'lg-table');
+    const lt = tableIn(wc);
     const lh = el(lt, 'tr');
-    ['Bought', 'Shares', 'Price paid', 'Cost', 'Worth now', ''].forEach((h, k) => el(lh, 'th', k ? 'is-num' : '', h));
+    ['Bought', 'Shares', 'Price paid', 'Cost USD', 'Worth now', ''].forEach((h, k) => el(lh, 'th', k ? 'is-num' : '', h));
     for (const l of H.lots) {
       const tr = el(lt, 'tr');
       const g = l.cost ? (l.value / l.cost - 1) * 100 : null;
       el(tr, 'td', 'lg-muted', `${shortDate(l.date, false)} ${l.date.slice(2, 4)}`);
       el(tr, 'td', 'is-num', l.qty.toLocaleString('en-US', { maximumFractionDigits: 4 }));
       el(tr, 'td', 'is-num', l.price.toFixed(2));
-      el(tr, 'td', 'is-num', usd(l.cost));
-      el(tr, 'td', 'is-num', usd(l.value));
+      el(tr, 'td', 'is-num', cellNum(l.cost));
+      el(tr, 'td', 'is-num', cellNum(l.value));
       el(tr, 'td', `is-num ${upDown(g)}`, signedPct(g, 0));
     }
     el(wc, 'div', 'lg-muted lg-small', 'Cost basis is what the shares still held cost, without commissions.');
@@ -606,16 +612,16 @@ function tickerPageCard(root: HTMLElement, m: FinanceModel, t: Ticker, open: (sy
   line([['Realized', signedUsd(M.realized), upDown(M.realized)], ['unrealized', signedUsd(M.unrealized), upDown(M.unrealized)], ['total', `${signedUsd(M.total)} (${signedPct(M.totalPct)})`, upDown(M.total)]]);
   if (M.neverSold !== null) line([['Had you never sold', signedUsd(M.neverSold), upDown(M.neverSold)], ['your selling added', signedUsd(M.tradingEffect), upDown(M.tradingEffect)]]);
   line([[`${B} with the same money on the same days`, signedUsd(M.benchGain), upDown(M.benchGain)], [`vs ${B}`, signedUsd(M.vsBenchmark), upDown(M.vsBenchmark)]]);
-  const et = el(hc, 'table', 'lg-table');
+  const et = tableIn(hc);
   const eh = el(et, 'tr');
-  ['Date', '', 'Shares', 'Price', 'Amount'].forEach((h, k) => el(eh, 'th', k > 1 ? 'is-num' : '', h));
+  ['Date', '', 'Shares', 'Price', 'Amount USD'].forEach((h, k) => el(eh, 'th', k > 1 ? 'is-num' : '', h));
   for (const e of [...t.events].reverse()) {
     const tr = el(et, 'tr');
     el(tr, 'td', 'lg-muted', `${shortDate(e.date, false)} ${e.date.slice(2, 4)}`);
     el(tr, 'td', e.type === 'buy' ? 'is-up' : e.type === 'sell' ? 'is-down' : 'lg-muted', e.type);
     el(tr, 'td', 'is-num', e.qty.toLocaleString('en-US', { maximumFractionDigits: 4 }));
     el(tr, 'td', 'is-num', e.price == null ? '—' : e.price.toFixed(2));
-    el(tr, 'td', 'is-num', usd(e.amount));
+    el(tr, 'td', 'is-num', cellNum(e.amount));
   }
   el(hc, 'div', 'lg-muted lg-small', `${M.buys} buys and ${M.sales} sales since ${shortDate(M.firstBuy, false)} ${M.firstBuy.slice(0, 4)}. "Had you never sold" keeps every share you bought until today.`);
 }
