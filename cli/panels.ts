@@ -383,7 +383,7 @@ export function tickerPage(c: Ctx, w: number, rows: number, t: Ticker): string[]
   if (A.benchChange && t.sym !== B) lines.push(`${pad(B, 8)}${WINDOWS.map((k) => padStart(fg(up(A.benchChange![k]), signedPct(A.benchChange![k])), 8)).join('')}`);
 
   // Price chart, three years weekly; your buys ▲ and sales ▼ under it.
-  const fixedBelow = t.mine ? 10 + Math.min(t.events.length, 12) : 2;
+  const fixedBelow = t.mine ? 10 + Math.min(t.events.length, 12) + (t.mine.held ? 2 + t.mine.held.lots.length : 0) : 2;
   const h = Math.max(5, Math.min(14, rows - lines.length - fixedBelow - 6));
   if (t.series.length > 1) {
     lines.push('');
@@ -419,6 +419,17 @@ export function tickerPage(c: Ctx, w: number, rows: number, t: Ticker): string[]
   }
 
   const M = t.mine;
+  const H = M?.held;
+  if (H) {
+    // What you hold now and what it cost: the open lots (commissions not included).
+    lines.push('');
+    lines.push(spread(`${faint('holding')} ${bold(qty(H.qty))} ${faint('shares · cost basis')} ${usd(H.cost)} ${faint('· avg')} ${H.avg == null ? '—' : H.avg.toFixed(2)}`,
+      `${faint('worth')} ${usd(H.value)} ${fg(up(H.gain), `${signedUsd(H.gain)} ${signedPct(H.gainPct)}`)}`, inner));
+    for (const l of H.lots) {
+      lines.push(`  ${pad(faint(`${dayMonth(l.date)} ${l.date.slice(2, 4)}`), 11)}${padStart(qty(l.qty), 8)}${faint(' at ')}${pad(l.price.toFixed(2), 9)}` +
+        `${padStart(usd(l.cost), 12)} ${faint('→')} ${pad(usd(l.value), 11)}${fg(up(l.value - l.cost), signedPct(l.cost ? (l.value / l.cost - 1) * 100 : null, 0))}`);
+    }
+  }
   if (M) {
     lines.push('');
     lines.push(spread(`${faint('your result')} ${fg(up(M.total), `${signedUsd(M.total)} ${signedPct(M.totalPct)}`)}`,

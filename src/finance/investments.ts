@@ -58,6 +58,26 @@ export interface TickerEvent {
   amount: number;
 }
 
+/** A purchase still held: its shares, the price paid, and what they cost and are worth. */
+export interface OpenLot {
+  date: string;
+  qty: number;
+  price: number;
+  cost: number;
+  value: number;
+}
+
+/** What is held now and what it cost (open lots; commissions not included). */
+export interface Holding {
+  qty: number;
+  cost: number;
+  avg: number | null;
+  value: number;
+  gain: number;
+  gainPct: number | null;
+  lots: OpenLot[];
+}
+
 /** Your whole history with one ticker, in USD. */
 export interface TickerMine {
   firstBuy: string;
@@ -73,6 +93,8 @@ export interface TickerMine {
   vsBenchmark: number;
   sales: number;
   buys: number;
+  /** The shares held now, with their cost basis; null once sold out. */
+  held?: Holding | null;
 }
 
 /** A ticker held, watched or once owned. Prices are in today's shares (split-adjusted). */

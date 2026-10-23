@@ -561,6 +561,38 @@ function tickerPageCard(root: HTMLElement, m: FinanceModel, t: Ticker, open: (sy
     el(card, 'div', 'lg-muted lg-small', t.status === 'watch' ? 'On your watchlist; no trades in it.' : 'No trades.');
     return;
   }
+  // What you hold now and what it cost: the open lots (commissions not included).
+  const H = M.held;
+  if (H) {
+    const ws = section(root, 'What you hold');
+    const wc = el(ws, 'div', 'lg-card');
+    const st = el(wc, 'div', 'lg-perf-stats');
+    const hstat = (label: string, value: string, cls: string, sub: string) => {
+      const b = el(st, 'div', 'lg-perf-stat');
+      el(b, 'div', 'lg-stat-label', label);
+      el(b, 'div', `lg-stat-value ${cls}`, value);
+      el(b, 'div', 'lg-stat-sub', sub);
+    };
+    hstat('Shares', H.qty.toLocaleString('en-US', { maximumFractionDigits: 4 }), '', `${H.lots.length} lot${H.lots.length === 1 ? '' : 's'}`);
+    hstat('Cost basis', usd(H.cost), '', H.avg == null ? '' : `avg ${H.avg.toFixed(2)} USD a share`);
+    hstat('Worth now', usd(H.value), '', `at ${priceText(t.price)} USD`);
+    hstat('Unrealized', signedUsd(H.gain), upDown(H.gain), signedPct(H.gainPct));
+    const lt = el(wc, 'table', 'lg-table');
+    const lh = el(lt, 'tr');
+    ['Bought', 'Shares', 'Price paid', 'Cost', 'Worth now', ''].forEach((h, k) => el(lh, 'th', k ? 'is-num' : '', h));
+    for (const l of H.lots) {
+      const tr = el(lt, 'tr');
+      const g = l.cost ? (l.value / l.cost - 1) * 100 : null;
+      el(tr, 'td', 'lg-muted', `${shortDate(l.date, false)} ${l.date.slice(2, 4)}`);
+      el(tr, 'td', 'is-num', l.qty.toLocaleString('en-US', { maximumFractionDigits: 4 }));
+      el(tr, 'td', 'is-num', l.price.toFixed(2));
+      el(tr, 'td', 'is-num', usd(l.cost));
+      el(tr, 'td', 'is-num', usd(l.value));
+      el(tr, 'td', `is-num ${upDown(g)}`, signedPct(g, 0));
+    }
+    el(wc, 'div', 'lg-muted lg-small', 'Cost basis is what the shares still held cost, without commissions.');
+  }
+
   const hs = section(root, 'Your history');
   const hc = el(hs, 'div', 'lg-card');
   const line = (parts: [string, string, string?][]) => {
