@@ -110,7 +110,7 @@ const Layout = styled.div`
   }
 `;
 
-type Tab = 'overview' | 'budgets' | 'groups' | 'events' | 'unreviewed' | 'accounts' | 'investments';
+type Tab = 'overview' | 'budgets' | 'groups' | 'events' | 'unreviewed' | 'pending' | 'accounts' | 'investments';
 
 interface DashboardState {
   preset: DatePreset;
@@ -133,6 +133,8 @@ interface DashboardState {
   buckets: Bucket[];
   inRange: EnhancedTransaction[];
   unreviewed: EnhancedTransaction[];
+  /** Marked ! (pending at the bank), any date. */
+  pending: EnhancedTransaction[];
   selectedTransactions: EnhancedTransaction[];
   isFlowAccount: boolean;
   filter: MetadataFilter | null;
@@ -254,6 +256,10 @@ const useDashboardState = (props: {
     () => filterTransactions(matching, filterByTag(UNREVIEWED_TAG)),
     [matching],
   );
+  const pending = React.useMemo(
+    () => matching.filter((tx) => tx.value.status === '!'),
+    [matching],
+  );
   const selectedTransactions = React.useMemo(
     () =>
       selectedAccounts.length === 0
@@ -300,6 +306,7 @@ const useDashboardState = (props: {
     buckets,
     inRange,
     unreviewed,
+    pending,
     selectedTransactions,
     isFlowAccount,
     filter,
@@ -376,6 +383,9 @@ const Tabs: React.FC<{
         {label}
         {tab === 'unreviewed' && state.unreviewed.length > 0 ? (
           <span className="ledger-badge">{state.unreviewed.length}</span>
+        ) : null}
+        {tab === 'pending' && state.pending.length > 0 ? (
+          <span className="ledger-badge">{state.pending.length}</span>
         ) : null}
       </button>
     ))}
@@ -469,6 +479,16 @@ const TabContent: React.FC<{
           emptyMessage="No transactions are tagged :unreviewed:."
         />
       );
+    case 'pending':
+      return (
+        <TransactionTable
+          transactions={state.pending}
+          txCache={props.txCache}
+          updater={props.updater}
+          mobile={mobile}
+          emptyMessage="Nothing is pending: no transaction is marked !."
+        />
+      );
     case 'accounts':
       return (
         <AccountsList
@@ -513,6 +533,7 @@ const TabContent: React.FC<{
 const openAlert = (a: FinanceAlert, state: DashboardState): boolean => {
   switch (a.source) {
     case 'unreviewed': state.setTab('unreviewed'); return true;
+    case 'pending': state.setTab('pending'); return true;
     case 'unknown': state.setSelectedAccounts(['Expenses:Unknown']); return true;
     case 'budget': case 'goals': state.setTab('budgets'); return true;
     case 'events': state.setTab('events'); return true;
@@ -617,6 +638,7 @@ const DesktopDashboard: React.FC<DashboardProps & { state: DashboardState }> = (
                   ['groups', 'By tag'],
                   ['events', 'Events'],
                   ['unreviewed', 'Unreviewed'],
+                  ['pending', 'Pending'],
                   ...(props.extras?.model?.analytics ? [['investments', 'Investments'] as [Tab, string]] : []),
                 ]}
               />
@@ -676,6 +698,7 @@ const MobileDashboard: React.FC<DashboardProps & { state: DashboardState }> = (
               ['groups', 'By tag'],
               ['events', 'Events'],
               ['unreviewed', 'Unreviewed'],
+              ['pending', 'Pending'],
                   ...(props.extras?.model?.analytics ? [['investments', 'Investments'] as [Tab, string]] : []),
             ]}
           />

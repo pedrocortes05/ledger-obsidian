@@ -135,6 +135,8 @@ export interface FinanceModel {
   accounts: { account: string; amount: number }[];
   recent: TxRow[];
   unreviewed: TxRow[];
+  /** Transactions marked ! (pending at the bank), newest first, any date. */
+  pending: TxRow[];
   topExpenses: FlowPosting[];
   postings: FlowPosting[];
   transactions: EnhancedTransaction[];
@@ -282,6 +284,8 @@ export function buildModel(
   const sorted = [...transactions].sort((a, b) => b.value.dateISO.localeCompare(a.value.dateISO) || b.block.firstLine - a.block.firstLine);
   const recent = sorted.slice(0, 40).map(row);
   const unreviewed = sorted.filter((tx) => hasTag(tx, config.reviewTag)).map(row);
+  // Marked ! (pending): still "en proceso" at the bank when written.
+  const pending = sorted.filter((tx) => tx.value.status === '!').map(row);
   const topExpenses = [...expensePosts].sort((a, b) => b.amount - a.amount).slice(0, 8);
 
   return {
@@ -291,6 +295,6 @@ export function buildModel(
     period, income, operatingIncome: income - investmentIncome, expenses,
     saved: income - expenses, savingsRate: income > 0 ? (income - expenses) / income : undefined,
     categories, budgets: budgetLines, periodBudgets, cashflow, history, holdings, positions: valued.positions ?? [], analytics: valued.analytics, loans, accounts,
-    recent, unreviewed, topExpenses, postings: posts, transactions,
+    recent, unreviewed, pending, topExpenses, postings: posts, transactions,
   };
 }

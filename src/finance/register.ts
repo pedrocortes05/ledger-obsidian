@@ -43,6 +43,8 @@ export interface Register {
   totals?: Record<string, { received: number; spent: number }>;
   /** Set for the untagged register (!%event): spending during recent trips with no event tag. */
   untagged?: boolean;
+  /** Set for the pending register (!pending): transactions marked !, to clear once posted. */
+  pending?: boolean;
 }
 
 export const under = (account: string, parent: string): boolean => account === parent || account.startsWith(`${parent}:`);
@@ -197,4 +199,37 @@ export function tagRegister(
   const label = `%${q.key}${q.value !== undefined ? `=${q.value}` : ''}`;
   const usd = totals['$'];
   return { account: label, sign: 1, rows, total: usd ? usd.received - usd.spent : 0, balance: usd ? usd.received - usd.spent : 0, tag: label, totals };
+}
+
+/** The filter that shows pendingRegister. */
+export const PENDING = '!pending';
+
+/**
+ * Every transaction marked ! (pending at the bank), newest first, whatever
+ * the period: the ones to check against the bank and clear once posted.
+ * The amount is what the transaction moved (its positive $ postings).
+ */
+export function pendingRegister(transactions: EnhancedTransaction[], reviewTag: string): Register {
+  const rows: RegisterRow[] = transactions
+    .filter((tx) => tx.value.status === '!')
+    .map((tx) => {
+      const real = getPostings(tx).filter((p) => p.virtual === '');
+      const out = real.filter((p) => p.amounts.some((a) => a.quantity > 0));
+      const usd = out.flatMap((p) => p.amounts).filter((a) => a.commodity === '$' && a.quantity > 0);
+      const use = usd.length ? usd : out.flatMap((p) => p.amounts).filter((a) => a.quantity > 0);
+      return {
+        date: tx.value.dateISO,
+        payee: tx.value.payee,
+        amount: use.reduce((t, a) => t + a.quantity, 0),
+        account: out.length > 1 ? `${out[0].dealiasedAccount} +${out.length - 1}` : out[0]?.dealiasedAccount ?? '',
+        status: '!',
+        unreviewed: hasTag(tx, reviewTag),
+        tx,
+        balance: 0,
+        commodity: use[0]?.commodity ?? '$',
+      };
+    })
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const total = rows.filter((r) => r.commodity === '$').reduce((t, r) => t + r.amount, 0);
+  return { account: PENDING, sign: 1, rows, total, balance: total, pending: true };
 }

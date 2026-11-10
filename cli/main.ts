@@ -24,11 +24,11 @@ import { dirname, join } from 'path';
 import { financeAlerts } from '../src/finance/alerts';
 import { buildModel, DEFAULT_CONFIG, FinanceModel, PERIODS, PeriodId, TxRow } from '../src/finance/model';
 import { deleteBlock, insertTransaction, replaceBlock } from '../src/file-edits';
-import { removeTag } from '../src/transaction-utils';
+import { clearPending, removeTag } from '../src/transaction-utils';
 import { CardId, Visibility } from './cards';
 import { load, Loaded, today } from './load';
 import { AccountPrompt, BudgetEditor, BudgetPicker, CardsMenu, SetAsideOverlay, SetAsideRow, Confirm, Overlay, TxDetail, TxForm } from './overlays';
-import { register, RegisterRow, tagRegister, txKey, under, withParents } from '../src/finance/register';
+import { PENDING, pendingRegister, register, RegisterRow, tagRegister, txKey, under, withParents } from '../src/finance/register';
 import { budgetBlockText, budgetFor, budgetOn, saveBudgets } from '../src/finance/budgets';
 import { goalAlerts, goals, setAsideText, sourceOf } from '../src/finance/goals';
 import { eventAlerts, eventsOn, setEventTag, UNTAGGED, untaggedRegister } from '../src/finance/events';
@@ -47,10 +47,10 @@ const opt = (name: string) => {
   const i = argv.indexOf(`--${name}`);
   return i >= 0 ? argv[i + 1] : undefined;
 };
-const KEYS = '↑↓ select · ↵ details · a add · e edit · v reviewed · ←→ period · f account · b budget · s set aside · 1-0 cards · p preset · m menu · tab investments · r refresh · q quit';
+const KEYS = '↑↓ select · ↵ details · a add · e edit · v reviewed · c posted · ←→ period · f account · b budget · s set aside · 1-0 cards · p preset · m menu · tab investments · r refresh · q quit';
 const INVEST_KEYS = '↑↓ ticker · ↵ open · pgup/pgdn trades · tab dashboard · r refresh · q quit';
 const TICKER_KEYS = '↑↓ next ticker · esc back · tab dashboard · r refresh · q quit';
-const REGISTER_KEYS = '↑↓ select · space mark · * mark all · M move to account · T tag event · ↵ details · e edit · v reviewed · ←→ period · f account · b budget · esc back · q quit';
+const REGISTER_KEYS = '↑↓ select · space mark · * mark all · M move to account · T tag event · ↵ details · e edit · v reviewed · c posted · ←→ period · f account · b budget · esc back · q quit';
 if (flag('help') || flag('h')) {
   console.log(['usage: finance [--once] [--period month|last-month|3m|ytd|12m|all] [--preset all|overview|spending|wealth|review] [--account ACCOUNT|%TAG[=VALUE]] [--vault PATH]', `keys:  ${KEYS}`].join('\n'));
   process.exit(0);
@@ -246,6 +246,7 @@ class App {
     const alerts = [...financeAlerts(m, this.data.alerts, this.data.cache.parsingErrors.length), ...goalAlerts(this.data.valued.balances, this.data.alerts.goals), ...eventAlerts(this.data.cache.transactions, this.data.events, (n) => names.has(n.split('/').pop()!), today())];
     if (this.data.note) alerts.unshift({ level: 'info', source: 'valuation', text: this.data.note });
     const reg = !this.filter ? undefined
+      : this.filter === PENDING ? pendingRegister(this.data.cache.transactions, DEFAULT_CONFIG.reviewTag)
       : this.filter === UNTAGGED ? untaggedRegister(this.data.cache.transactions, this.data.events, today(), DEFAULT_CONFIG.reviewTag)
       : this.filter.startsWith('%') ? tagRegister(this.data.cache.transactions, this.filter, m.period, DEFAULT_CONFIG.reviewTag)
       : register(this.data.cache.transactions, this.filter, m.period, DEFAULT_CONFIG.reviewTag);
@@ -319,6 +320,11 @@ class App {
 
   private current(): TxRow | undefined {
     return this.ctx()?.rows[this.selected];
+  }
+
+  /** Remove the ! once the bank shows the charge posted. */
+  private posted(row: TxRow): void {
+    this.edit((s) => replaceBlock(s, row.tx.block, clearPending(row.tx.block.block)), `posted ${row.payee}`);
   }
 
   private review(row: TxRow): void {
@@ -398,12 +404,12 @@ class App {
   /** Tags as ledger queries, %key and %key=value, most used keys first. */
   private tagPool(): string[] {
     const c = this.data!.cache;
-    return [UNTAGGED, ...c.metadataKeys.flatMap((k) => [`%${k}`, ...(c.metadataValues.get(k) ?? []).filter((v) => v.trim()).map((v) => `%${k}=${v}`)])];
+    return [PENDING, UNTAGGED, ...c.metadataKeys.flatMap((k) => [`%${k}`, ...(c.metadataValues.get(k) ?? []).filter((v) => v.trim()).map((v) => `%${k}=${v}`)])];
   }
 
   private pickFilter(): void {
     if (!this.data) return;
-    const p = new AccountPrompt('ACCOUNT OR TAG', 'Show the register of one account (and its sub-accounts), or the transactions with a tag: %event or %event=[[Note]]. !%event: spending during recent trips with no event tag. Empty shows all transactions.', [...this.accountPool(), ...this.tagPool()], this.filter ?? '');
+    const p = new AccountPrompt('ACCOUNT OR TAG', 'Show the register of one account (and its sub-accounts), or the transactions with a tag: %event or %event=[[Note]]. !pending: transactions still marked ! (pending at the bank). !%event: spending during recent trips with no event tag. Empty shows all transactions.', [...this.accountPool(), ...this.tagPool()], this.filter ?? '');
     this.overlay = {
       o: p,
       onSubmit: () => {
@@ -490,7 +496,7 @@ class App {
   private pickMove(): void {
     const from = this.filter;
     if (!from || !this.data) return this.say('press f to pick an account first');
-    if (from.startsWith('%') || from === UNTAGGED) return this.say('M moves postings of an account; pick an account with f');
+    if (from.startsWith('%') || from === UNTAGGED || from === PENDING) return this.say('M moves postings of an account; pick an account with f');
     const rows = this.targets();
     if (!rows.length) return;
     const p = new AccountPrompt('MOVE TO', `Move the ${from} posting of ${rows.length} transaction${rows.length > 1 ? 's' : ''} to another account. Sub-accounts move along (${from}:X → <new>:X).`, this.accountPool(), '', true);
@@ -642,6 +648,7 @@ class App {
     else if (k === 'a') this.openForm('new');
     else if (k === 'e') { const r = this.current(); if (r) this.openForm('modify', r); }
     else if (k === 'E') { const r = this.current(); if (r) this.editRaw(r); }
+    else if (k === 'c') { const r = this.current(); if (r?.status === '!') this.posted(r); else this.say('not pending'); }
     else if (k === 'v') { const r = this.current(); if (r?.unreviewed) this.review(r); else this.say('already reviewed'); }
     else if (/^[0-9]$/.test(k)) this.show.toggleKey(k);
     else if (k === 'p') this.say(`preset: ${this.show.cycle()}`);

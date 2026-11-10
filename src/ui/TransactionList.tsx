@@ -15,6 +15,14 @@ export const UNREVIEWED_TAG = 'unreviewed';
 const TableStyles = styled.div`
   overflow-x: auto;
 
+  .ledger-pending {
+    font-size: 0.75em;
+    font-weight: 600;
+    color: var(--text-warning, #e0a400);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
   table {
     width: 100%;
     border-spacing: 0;
@@ -89,6 +97,8 @@ interface Row {
   to: string;
   budget?: string;
   unreviewed: boolean;
+  /** Marked ! (pending at the bank). */
+  pending: boolean;
 }
 
 const describeAccounts = (accounts: string[]): string => {
@@ -123,6 +133,7 @@ export const makeRow = (
       ? virtual.map((p) => wrapVirtual(p.account, p.virtual)).join(', ')
       : undefined,
     unreviewed: hasTag(tx, UNREVIEWED_TAG),
+    pending: tx.value.status === '!',
   };
 };
 
@@ -131,6 +142,15 @@ const RowActions: React.FC<{
   updater: LedgerModifier;
 }> = ({ row, updater }): JSX.Element => (
   <span className="ledger-row-actions">
+    {row.pending ? (
+      <button
+        title="Mark posted (the bank shows it done)"
+        aria-label="Mark posted"
+        onClick={() => updater.markPosted(row.tx)}
+      >
+        ⧗
+      </button>
+    ) : null}
     {row.unreviewed ? (
       <button
         title="Mark reviewed"
@@ -209,7 +229,7 @@ export const TransactionTable: React.FC<{
             key={`${row.tx.block.firstLine}-${row.tx.value.payee}`}
           >
             <div className="ledger-card-header">
-              <strong>{row.tx.value.payee}</strong>
+              <strong>{row.tx.value.payee}{row.pending ? <span className="ledger-pending"> pending</span> : null}</strong>
               <span>{row.total}</span>
             </div>
             <div className="ledger-muted">
@@ -243,6 +263,7 @@ export const TransactionTable: React.FC<{
               <td>{row.tx.value.date}</td>
               <td>
                 {row.tx.value.payee}
+                {row.pending ? <span className="ledger-pending"> pending</span> : null}
                 {row.budget ? (
                   <div className="ledger-muted">{row.budget}</div>
                 ) : null}

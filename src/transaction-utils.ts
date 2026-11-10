@@ -242,6 +242,12 @@ export const hasTag = (tx: EnhancedTransaction, tag: string): boolean =>
   tx.value.expenselines.some((line) => commentHasTag(line.comment, tag));
 
 /**
+ * clearPending returns the transaction block text without the pending mark:
+ * `2026/11/03 ! Payee` becomes `2026/11/03 Payee`. Other blocks come back as they are.
+ */
+export const clearPending = (block: string): string => block.replace(/^(\S+)[ \t]+![ \t]*/, '$1 ');
+
+/**
  * removeTag returns the transaction block text without the `:tag:` tag.
  * `:a:tag:b:` becomes `:a:b:`, and a comment line that only contained the tag
  * is removed entirely.

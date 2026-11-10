@@ -49,6 +49,7 @@ export const BUILTIN_DEFAULTS: Record<string, Record<string, unknown>> = {
   budget: { level: 'warn', over: 100, pace: 120 },
   runway: { level: 'warn', min: 3 },
   unreviewed: { level: 'info', max: 0 },
+  pending: { level: 'info', days: 3 },
   unknown: { level: 'warn', account: 'Expenses:Unknown', days: 60 },
   burn: { level: 'warn', pct: 125 },
   large: { level: 'info', min: 10000, days: 7 },
@@ -185,6 +186,16 @@ export function financeAlerts(m: FinanceModel, cfg: AlertConfig, parseErrors = 0
   if (p && m.unreviewed.length > n(p, 'max')) {
     const oldest = m.unreviewed.reduce((a, b) => (b.date < a.date ? b : a));
     out.push({ level: lvl(p), source: 'unreviewed', text: `${m.unreviewed.length} unreviewed transactions (oldest ${oldest.date})` });
+  }
+
+  // A ! left on for days: it posted and was never cleared, or it never went through.
+  p = param('pending');
+  if (p) {
+    const old = m.pending.filter((r) => daysBetween(r.date, m.today) >= n(p as Record<string, unknown>, 'days'));
+    if (old.length) {
+      const oldest = old.reduce((a, b) => (b.date < a.date ? b : a));
+      out.push({ level: lvl(p), source: 'pending', text: `${old.length} transaction${old.length > 1 ? 's' : ''} still pending after ${n(p, 'days')}+ days (oldest ${oldest.date}): clear the ! once posted` });
+    }
   }
 
   p = param('unknown');

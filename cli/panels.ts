@@ -514,7 +514,7 @@ export function recentBox(c: Ctx, w: number, n: number, focus: boolean): string[
     const income = r.account.startsWith('Income');
     const amt = money(income ? -r.amount : r.amount, true);
     const left = `${sel ? fg(C.accent, '▸') : ' '} ${r.unreviewed ? fg(C.spent, pad(dayMonth(r.date), 7)) : faint(pad(dayMonth(r.date), 7))}${sel ? bold(r.payee) : r.payee} ${faint(short(r.account))}`;
-    return spread(left, `${r.unreviewed ? fg(C.spent, '● ') : ''}${income ? fg(C.income, amt) : amt}`, inner);
+    return spread(left, `${r.status === '!' ? fg(C.spent, '! ') : ''}${r.unreviewed ? fg(C.spent, '● ') : ''}${income ? fg(C.income, amt) : amt}`, inner);
   });
   if (!rows.length) lines.push(dim('No transactions.'));
   const unrev = c.m.unreviewed.length;
@@ -543,13 +543,13 @@ export function registerBox(c: Ctx, w: number, n: number, focus: boolean): strin
   const lines = rows.slice(start, start + n).map((r, k) => {
     const i = start + k;
     const sel = focus && i === c.selected;
-    const mark = c.marked.has(txKey(r.tx)) ? fg(C.accent, '●') : r.unreviewed ? fg(C.spent, '·') : ' ';
+    const mark = c.marked.has(txKey(r.tx)) ? fg(C.accent, '●') : r.status === '!' ? fg(C.spent, '!') : r.unreviewed ? fg(C.spent, '·') : ' ';
     const crossed = isOver(i) && !isOver(i + 1) ? fg(C.bad, '▲ over budget ') : '';
     const trip = r.event ? fg(C.accent, `${r.event.replace(/^\d{4}-\d{2}-\d{2}(T\d{4})? /, '')} `) : '';
     const left = `${sel ? fg(C.accent, '▸') : ' '}${mark} ${faint(pad(dayMonth(r.date), 7))}${sel ? bold(r.payee) : r.payee} ${crossed}${trip}${faint(r.account)}`;
     const last = budget
       ? (isOver(i) ? fg(C.bad, amt(spentTo[i], r.commodity)) : faint(amt(spentTo[i], r.commodity)))
-      : reg.untagged && r.commodity !== '$' ? '' : faint(amt(r.balance, r.commodity));
+      : (reg.untagged && r.commodity !== '$') || reg.pending ? '' : faint(amt(r.balance, r.commodity));
     if (reg.tag) {
       // received · spent · running net; a row with neither shows its tagged amount greyed.
       const cell = (v: number | undefined, color: RGB) => (v ? fg(color, amt(v, r.commodity)) : '');
@@ -563,7 +563,7 @@ export function registerBox(c: Ctx, w: number, n: number, focus: boolean): strin
     const right = `${padStart(shown, amtW)} ${padStart(last, balW)}`;
     return `${pad(cut(left, inner - amtW - balW - 2), inner - amtW - balW - 1)}${right}`;
   });
-  if (!rows.length) lines.push(dim(`No postings to ${reg.account} in ${c.m.period.label.toLowerCase()}.`));
+  if (!rows.length) lines.push(dim(reg.pending ? 'No transaction is marked !.' : `No postings to ${reg.account} in ${c.m.period.label.toLowerCase()}.`));
   const markedRows = rows.filter((r) => c.marked.has(txKey(r.tx)));
   const markedSum = markedRows.reduce((s, r) => s + r.amount, 0);
   const marks = markedRows.length ? `${fg(C.accent, `● ${markedRows.length} marked = ${money(markedSum, true)}`)}  ` : '';
@@ -572,6 +572,8 @@ export function registerBox(c: Ctx, w: number, n: number, focus: boolean): strin
     const left = budget.limit - reg.total;
     const state = left >= 0 ? `${money(left, true)} ${faint('left')}` : fg(C.bad, `${money(-left, true)} over`);
     summary = `${bold(`Budget · ${short(reg.account)}`)}  ${money(reg.total, true)} ${faint(`of ${money(budget.limit)} in ${c.m.period.label.toLowerCase()} ·`)} ${state}  ${faint(`· ${rows.length} transactions · right: spent so far`)}`;
+  } else if (reg.pending) {
+    summary = `${bold('!pending')}  ${rows.length ? `${rows.length} still marked ! · ${money(reg.total, true)}` : 'nothing pending'}  ${faint('· c marks the selected one posted')}`;
   } else if (reg.untagged) {
     summary = `${bold('!%event')}  ${rows.length ? `${rows.length} untagged during recent trips · ${money(reg.total, true)}` : 'nothing untagged during recent trips'}  ${faint('· space mark · T tag them')}`;
   } else if (reg.tag) {
@@ -584,5 +586,5 @@ export function registerBox(c: Ctx, w: number, n: number, focus: boolean): strin
   } else {
     summary = `${bold(reg.account)}  ${faint(`${rows.length} in ${c.m.period.label.toLowerCase()} · total`)} ${money(reg.total, true)}  ${faint('· balance')} ${money(reg.balance)}`;
   }
-  return box('TRANSACTIONS', [cut(summary, inner), faint('─'.repeat(inner)), ...lines], w, marks.trim() || faint(budget ? 'budget' : reg.tag ? 'tag' : reg.untagged ? 'untagged' : 'register'));
+  return box('TRANSACTIONS', [cut(summary, inner), faint('─'.repeat(inner)), ...lines], w, marks.trim() || faint(budget ? 'budget' : reg.tag ? 'tag' : reg.untagged ? 'untagged' : reg.pending ? 'pending' : 'register'));
 }

@@ -27,7 +27,7 @@ const { outputFiles } = await esbuild.build({
       window.show = (view, text, raw) => {
         const settings = settingsWithDefaults({ ...raw, tutorialIndex: -1 });
         const txCache = parse(text, settings);
-        const updater = { getTxCache: () => txCache, openExpenseModal() {}, removeTag: async () => true, deleteTransaction: async () => true, updateTransaction: async () => true, addTransaction: async () => true };
+        const updater = { getTxCache: () => txCache, openExpenseModal() {}, removeTag: async () => true, markPosted: async () => true, deleteTransaction: async () => true, updateTransaction: async () => true, addTransaction: async () => true };
         const root = document.getElementById('root');
         if (view === 'form') {
           root.className = 'modal ledger-modal';

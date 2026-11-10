@@ -9,7 +9,7 @@ import { AddExpenseModal, ConfirmModal, Operation } from './modals';
 import { EnhancedTransaction, parse, TransactionCache } from './parser';
 import { TransactionPrefill } from './prefill';
 import type { ISettings } from './settings';
-import { removeTag } from './transaction-utils';
+import { clearPending, removeTag } from './transaction-utils';
 import { Notice, TFile, Vault } from 'obsidian';
 
 export class LedgerModifier {
@@ -97,6 +97,11 @@ export class LedgerModifier {
     return this.process((contents) =>
       replaceBlock(contents, tx.block, removeTag(tx.block.block, tag)),
     );
+  }
+
+  /** Removes the ! (pending) mark once the bank shows the transaction posted. */
+  public async markPosted(tx: EnhancedTransaction): Promise<boolean> {
+    return this.process((contents) => replaceBlock(contents, tx.block, clearPending(tx.block.block)));
   }
 
   private async process(fn: (contents: string) => string): Promise<boolean> {
