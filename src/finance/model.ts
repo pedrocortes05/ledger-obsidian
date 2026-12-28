@@ -28,15 +28,25 @@ export interface FinanceConfig {
 }
 
 export const DEFAULT_CONFIG: FinanceConfig = {
-  investments: {
-    Brokerage: ['Assets:Banking:Brokerage'],
-    Crypto: ['Assets:Banking:Crypto'],
-  },
+  investments: {},
   liquid: ['Assets:Banking', 'Assets:Cash'],
   loans: 'Assets:Loans',
   investmentIncome: ['Income:Capital Gains', 'Income:Dividends'],
   reviewTag: 'unreviewed',
 };
+
+/** `Name=Account, Name=Account` → accounts by name; an account alone is named after its last part. */
+export function parseInvestments(text: string): Record<string, string[]> {
+  const groups: Record<string, string[]> = {};
+  for (const part of text.split(',').map((p) => p.trim()).filter(Boolean)) {
+    const [, name, account] = /^(?:([^=]*)=)?(.*)$/.exec(part)!.map((x) => x?.trim());
+    if (account) (groups[name || account.split(':').pop()!] ??= []).push(account);
+  }
+  return groups;
+}
+
+export const financeConfig = (settings: { investmentAccounts: string }): FinanceConfig =>
+  ({ ...DEFAULT_CONFIG, investments: parseInvestments(settings.investmentAccounts) });
 
 export type PeriodId = 'month' | 'last-month' | '3m' | 'ytd' | '12m' | 'all';
 export const PERIODS: { id: PeriodId; label: string }[] = [

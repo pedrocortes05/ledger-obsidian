@@ -22,7 +22,7 @@ import { mkdtempSync, readFileSync, rmSync, unwatchFile, watchFile, writeFileSyn
 import { homedir, tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { financeAlerts } from '../src/finance/alerts';
-import { buildModel, DEFAULT_CONFIG, FinanceModel, PERIODS, PeriodId, TxRow } from '../src/finance/model';
+import { buildModel, DEFAULT_CONFIG, financeConfig, FinanceModel, PERIODS, PeriodId, TxRow } from '../src/finance/model';
 import { deleteBlock, insertTransaction, replaceBlock } from '../src/file-edits';
 import { clearPending, removeTag } from '../src/transaction-utils';
 import { CardId, Visibility } from './cards';
@@ -231,7 +231,7 @@ class App {
 
   private model(): FinanceModel | undefined {
     const d = this.data;
-    return d && buildModel(d.valued, d.cache.transactions, d.budgets, DEFAULT_CONFIG, today(), this.period);
+    return d && buildModel(d.valued, d.cache.transactions, d.budgets, financeConfig(d.settings), today(), this.period);
   }
 
   private rows(m: FinanceModel): TxRow[] {
@@ -576,7 +576,7 @@ class App {
     if (!d) return;
     const names = d.alerts.goals.map((g) => g.name);
     const bal = d.valued.balances;
-    const investments = Object.values(DEFAULT_CONFIG.investments).flat();
+    const investments = Object.values(financeConfig(d.settings).investments).flat();
     const isGoal = (a: string) => names.some((g) => sourceOf(a, g) !== undefined);
     const rows: SetAsideRow[] = Object.keys(bal)
       .filter((a) => DEFAULT_CONFIG.liquid.some((p) => a === p || a.startsWith(`${p}:`)))

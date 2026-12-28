@@ -1,5 +1,5 @@
 import { parseBudgets, budgetOn } from '../src/finance/budgets';
-import { buildModel, DEFAULT_CONFIG, periodOf } from '../src/finance/model';
+import { buildModel, DEFAULT_CONFIG, financeConfig, parseInvestments, periodOf } from '../src/finance/model';
 import { dollars, monthEnds, valuate, Valued } from '../src/finance/valuation';
 
 describe('dollars', () => {
@@ -35,6 +35,14 @@ describe('budgets', () => {
     expect(budgetOn(blocks, '2025-12-15')).toEqual({ 'Expenses:Food:Restaurants': 900 });
     expect(budgetOn(blocks, '2026-10-01')).toEqual({ 'Expenses:Food:Restaurants': 1800, 'Expenses:Social:Cinema': 700 });
   });
+});
+
+test('investment accounts from the settings', () => {
+  expect(parseInvestments('Alpha=Assets:Alpha:USA, Alpha = Assets:Alpha:EU,Assets:Crypto, ,Beta=')).toEqual({
+    Alpha: ['Assets:Alpha:USA', 'Assets:Alpha:EU'],
+    Crypto: ['Assets:Crypto'],
+  });
+  expect(financeConfig({ investmentAccounts: '' }).investments).toEqual({});
 });
 
 describe('model', () => {

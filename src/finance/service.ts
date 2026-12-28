@@ -13,7 +13,7 @@ import type LedgerPlugin from '../main';
 import { AlertConfig, parseAlertConfig } from './alerts';
 import { BudgetBlock, parseBudgets } from './budgets';
 import { analyticsPath, parseAnalytics } from './investments';
-import { DEFAULT_CONFIG } from './model';
+import { financeConfig } from './model';
 import { baseArgs, parserValuation, Runner, valuate, Valued } from './valuation';
 
 export interface FinanceData {
@@ -84,7 +84,7 @@ export class FinanceService {
 
   private currentStamp(): string {
     const s = this.plugin.settings;
-    return [s.ledgerFile, s.priceDb, s.ledgerBinary, this.file(s.ledgerFile)?.stat.mtime, this.file(s.priceDb)?.stat.mtime,
+    return [s.ledgerFile, s.priceDb, s.ledgerBinary, s.investmentAccounts, this.file(s.ledgerFile)?.stat.mtime, this.file(s.priceDb)?.stat.mtime,
       this.file(analyticsPath(s.priceDb))?.stat.mtime].join('|');
   }
 
@@ -101,7 +101,7 @@ export class FinanceService {
     const run = await this.runner();
     if (typeof run === 'string') return estimate(run);
     try {
-      return { valued: { ...(await valuate(run, DEFAULT_CONFIG.investments, todayISO())), analytics }, budgets };
+      return { valued: { ...(await valuate(run, financeConfig(settings).investments, todayISO())), analytics }, budgets };
     } catch (e) {
       console.error('ledger: ledger-cli valuation failed', e);
       return estimate(`ledger-cli failed: ${firstLine(e)}`);

@@ -13,7 +13,7 @@ import { LedgerModifier } from '../file-interface';
 import type LedgerPlugin from '../main';
 import { AlertConfig, BUILTIN_DEFAULTS, evaluateRule, FinanceAlert, financeAlerts, postingFields } from './alerts';
 import { CardId, CARDS, presetOf, PRESETS } from './cards';
-import { buildModel, DEFAULT_CONFIG, FinanceModel, PERIODS, PeriodId, TxRow } from './model';
+import { buildModel, DEFAULT_CONFIG, financeConfig, FinanceModel, PERIODS, PeriodId, TxRow } from './model';
 import { FinanceData, parseAlertSource, todayISO } from './service';
 import { FinanceTab, renderFinance } from './ui/dashboardView';
 import { eventAlerts } from './events';
@@ -33,7 +33,7 @@ const blockOptions = (source: string): Record<string, unknown> => {
 };
 
 function model(plugin: LedgerPlugin, data: FinanceData, period: PeriodId): FinanceModel {
-  return buildModel(data.valued, plugin.txCache.transactions, data.budgets, DEFAULT_CONFIG, todayISO(), period);
+  return buildModel(data.valued, plugin.txCache.transactions, data.budgets, financeConfig(plugin.settings), todayISO(), period);
 }
 
 export class FinanceDashboardBlock extends MarkdownRenderChild {

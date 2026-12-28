@@ -14,7 +14,7 @@ import { AlertConfig, parseAlertConfig } from '../src/finance/alerts';
 import { BudgetBlock, parseBudgets } from '../src/finance/budgets';
 import { eventNote, EventNote } from '../src/finance/events';
 import { Analytics, analyticsPath, parseAnalytics } from '../src/finance/investments';
-import { DEFAULT_CONFIG } from '../src/finance/model';
+import { financeConfig } from '../src/finance/model';
 import { baseArgs, parserValuation, Runner, valuate, Valued } from '../src/finance/valuation';
 import { parse, TransactionCache } from '../src/parser';
 import { ISettings, settingsWithDefaults } from '../src/settings';
@@ -82,7 +82,7 @@ export async function load(vault: string): Promise<Loaded> {
   let valued: Valued;
   let note: string | undefined;
   try {
-    valued = await valuate(ledgerRunner(vault, settings), DEFAULT_CONFIG.investments, today());
+    valued = await valuate(ledgerRunner(vault, settings), financeConfig(settings).investments, today());
   } catch (e) {
     valued = parserValuation(cache.transactions);
     note = `ledger-cli failed (${(e as Error).message.split('\n')[0]}); $ amounts only`;

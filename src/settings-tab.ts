@@ -110,6 +110,12 @@ export class SettingsTab extends PluginSettingTab {
       'Note with the ```ledger-alerts``` block the dashboard and the finance terminal app read.',
       'Atlas/Finance/Alerts.md',
     );
+    this.addTextSetting(
+      'investmentAccounts',
+      'Investment accounts',
+      'Name=Account pairs, separated by commas. Accounts with the same name are grouped.',
+      'Brokerage=Assets:Banking:Brokerage, Crypto=Assets:Banking:Crypto',
+    );
 
     new Setting(containerEl).setName('Support').setHeading();
 

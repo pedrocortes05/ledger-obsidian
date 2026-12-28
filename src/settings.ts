@@ -15,6 +15,7 @@ const defaultSettings: ISettings = {
   ledgerBinary: 'ledger',
   priceDb: 'Scripts/ledger/prices.txt',
   alertsPath: 'Atlas/Finance/Alerts.md',
+  investmentAccounts: 'Brokerage=Assets:Banking:Brokerage, Crypto=Assets:Banking:Crypto',
   dashboardCards: [
     'hero', 'alerts', 'flow', 'budgets', 'goals', 'categories', 'cashflow',
     'networth', 'investments', 'accounts', 'loans', 'recent',
@@ -44,6 +45,8 @@ export interface ISettings {
   priceDb: string;
   /** Note holding the ```ledger-alerts``` block. */
   alertsPath: string;
+  /** Accounts valued as investments: `Name=Account, Name=Account`. */
+  investmentAccounts: string;
   /** Cards shown on the finance dashboard (ids from finance/cards.ts). */
   dashboardCards: string[];
 }

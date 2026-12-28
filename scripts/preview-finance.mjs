@@ -16,10 +16,10 @@ await esbuild.build({
   stdin: {
     contents: `
       import { load, today } from './cli/load';
-      import { buildModel, DEFAULT_CONFIG } from './src/finance/model';
+      import { buildModel, financeConfig } from './src/finance/model';
       import { financeAlerts } from './src/finance/alerts';
       load(process.argv[2]).then((d) => {
-        const m = buildModel(d.valued, d.cache.transactions, d.budgets, DEFAULT_CONFIG, today(), process.argv[3]);
+        const m = buildModel(d.valued, d.cache.transactions, d.budgets, financeConfig(d.settings), today(), process.argv[3]);
         const alerts = financeAlerts(m, d.alerts, d.cache.parsingErrors.length);
         const strip = (r) => ({ ...r, tx: null });
         process.stdout.write(JSON.stringify({ model: { ...m, transactions: [], recent: m.recent.map(strip), unreviewed: m.unreviewed.map(strip) }, alerts, ms: d.ms }));

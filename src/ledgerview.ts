@@ -8,7 +8,7 @@ import { financeAlerts } from './finance/alerts';
 import { eventAlerts } from './finance/events';
 import { eventNotes, noteExists } from './finance/eventBlocks';
 import { goalAlerts, goals } from './finance/goals';
-import { buildModel, DEFAULT_CONFIG } from './finance/model';
+import { buildModel, financeConfig } from './finance/model';
 import { todayISO } from './finance/service';
 import {
   debounce,
@@ -178,7 +178,7 @@ export class LedgerView extends FileView {
       const [data, cfg] = await Promise.all([this.plugin.finance.load(), this.plugin.finance.alertConfig()]);
       const today = todayISO();
       const txs = this.plugin.txCache.transactions;
-      const m = buildModel(data.valued, txs, data.budgets, DEFAULT_CONFIG, today, 'month');
+      const m = buildModel(data.valued, txs, data.budgets, financeConfig(this.plugin.settings), today, 'month');
       const notes = eventNotes(this.app);
       const alerts = [
         ...financeAlerts(m, cfg, this.plugin.txCache.parsingErrors.length),

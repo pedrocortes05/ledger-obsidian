@@ -94,8 +94,8 @@ starting period. **Cards** picks which cards show, or a preset.
 On desktop the numbers come from ledger-cli
 (`ledger -f <file> --price-db <prices> -X $`), so they match `ledger bal`
 and `Scripts/ledger/dashboard.py`. On mobile they are estimated from `$`
-amounts only, and the dashboard says so. The ledger binary and the price
-database are set in the plugin settings.
+amounts only, and the dashboard says so. The ledger binary, the price
+database and the investment accounts are set in the plugin settings.
 
 A ```` ```ledger-alerts ```` block (by default in `Atlas/Finance/Alerts.md`)
 configures the **Alerts** card: built-in checks (budget, runway,
