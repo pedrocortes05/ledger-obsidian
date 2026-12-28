@@ -7,6 +7,7 @@ describe('dollars', () => {
     expect(dollars('$1,234.50')).toBe(1234.5);
     expect(dollars('$-1,234.50')).toBe(-1234.5);
     expect(dollars('-$12')).toBe(-12);
+    expect(dollars('$ -1,234.50')).toBe(-1234.5);
     expect(dollars('$3,505.52\n134.41 EUR')).toBe(3505.52);
     expect(dollars('134.41 EUR')).toBeUndefined();
   });

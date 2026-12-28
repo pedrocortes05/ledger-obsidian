@@ -67,9 +67,9 @@ export interface Valued {
 
 const RS = '\x1e';
 
-/** "$-1,234.50" / "-$1,234.50" / "$1,234.50\n134.41 EUR" → the dollar part. */
+/** "$-1,234.50" / "-$1,234.50" / "$ -1,234.50" / "$1,234.50\n134.41 EUR" → the dollar part. */
 export const dollars = (s: string): number | undefined => {
-  const m = /(-?)\$(-?)([\d,]+(?:\.\d+)?)/.exec(s);
+  const m = /(-?)\$ ?(-?)([\d,]+(?:\.\d+)?)/.exec(s);
   if (!m) return undefined;
   const n = Number(m[3].replace(/,/g, ''));
   return m[1] === '-' || m[2] === '-' ? -n : n;
