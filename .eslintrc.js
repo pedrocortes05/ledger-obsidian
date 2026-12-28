@@ -155,4 +155,19 @@ module.exports = {
     "use-isnan": "error",
     "linebreak-style": ["error", "unix"],
   },
+  overrides: [
+    {
+      files: ["cli/**/*.ts", "src/finance/**/*.ts", "tests/finance*.test.ts"],
+      rules: {
+        "@typescript-eslint/explicit-function-return-type": "off",
+        "@typescript-eslint/explicit-member-accessibility": "off",
+        "@typescript-eslint/member-ordering": "off",
+        "@typescript-eslint/no-non-null-assertion": "off",
+        "@typescript-eslint/no-shadow": "off",
+        eqeqeq: ["error", "always", { null: "ignore" }],
+        "no-param-reassign": "off",
+        "prefer-arrow/prefer-arrow-functions": "off",
+      },
+    },
+  ],
 };

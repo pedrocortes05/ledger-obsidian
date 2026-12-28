@@ -1,5 +1,5 @@
-import { goalAlerts, goals, overdrawn, parseGoals, setAsideText, sourceOf } from '../src/finance/goals';
 import { parseAlertConfig } from '../src/finance/alerts';
+import { goalAlerts, goals, overdrawn, parseGoals, setAsideText, sourceOf } from '../src/finance/goals';
 
 const balances = {
   'Assets:Banking:Alpha:Savings': 0,

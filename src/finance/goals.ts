@@ -48,7 +48,7 @@ export function parseGoals(raw: unknown, errors: string[] = []): GoalConfig[] {
     const o = (v && typeof v === 'object' ? v : { target: v }) as Record<string, unknown>;
     const target = o['target'] === undefined || o['target'] === null || o['target'] === '' ? undefined : Number(String(o['target']).replace(/[$,]/g, ''));
     if (target !== undefined && !(target > 0)) errors.push(`goals: ${name}: target must be a positive number`);
-    const by = o['by'] instanceof Date ? (o['by'] as Date).toISOString().slice(0, 10) : o['by'] === undefined || o['by'] === null ? undefined : String(o['by']).trim();
+    const by = o['by'] instanceof Date ? (o['by']).toISOString().slice(0, 10) : o['by'] === undefined || o['by'] === null ? undefined : String(o['by']).trim();
     if (by && !/^\d{4}-\d{2}(-\d{2})?$/.test(by)) errors.push(`goals: ${name}: by must be YYYY-MM or YYYY-MM-DD`);
     return { name: name.trim(), target: target && target > 0 ? target : undefined, by: by && /^\d{4}-\d{2}(-\d{2})?$/.test(by) ? by : undefined };
   }).filter((g) => g.name);
@@ -91,10 +91,10 @@ export const freeIn = (balances: Record<string, number>, account: string): numbe
 /** Accounts with money set aside whose free part went below zero: goal money was spent. */
 export function overdrawn(balances: Record<string, number>, config: GoalConfig[]): { account: string; free: number; goals: string[] }[] {
   const by = new Map<string, string[]>();
-  for (const g of config) for (const account of Object.keys(balances)) {
+  for (const g of config) {for (const account of Object.keys(balances)) {
     const src = sourceOf(account, g.name);
     if (src && (balances[account] ?? 0) > 0.005) by.set(src, [...(by.get(src) ?? []), g.name]);
-  }
+  }}
   return [...by].filter(([account]) => freeIn(balances, account) < -0.005).map(([account, gs]) => ({ account, free: freeIn(balances, account), goals: gs }));
 }
 

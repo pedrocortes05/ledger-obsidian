@@ -1,4 +1,4 @@
-import { parseBudgets, budgetOn } from '../src/finance/budgets';
+import { budgetOn,parseBudgets } from '../src/finance/budgets';
 import { buildModel, DEFAULT_CONFIG, financeConfig, parseInvestments, periodOf } from '../src/finance/model';
 import { dollars, monthEnds, valuate, Valued } from '../src/finance/valuation';
 

@@ -25,8 +25,8 @@
  */
 
 import { EnhancedTransaction, getPostings } from '../parser';
-import { GoalConfig, parseGoals } from './goals';
 import { Expr, Fields, Level, message, parseCondition, RuleError, test } from './condition';
+import { GoalConfig, parseGoals } from './goals';
 import { FinanceModel } from './model';
 
 export type { Level } from './condition';
@@ -145,7 +145,7 @@ export function evaluateRule(rule: FinanceRule, rows: PostingFields[], today: st
   const matches = rows.filter((r) => Number(r.fields['days-ago']) <= rule.days && test(expr, r.fields));
   if (matches.length < rule.count) return undefined;
   const latest = matches.reduce((a, b) => (String(b.fields['date']) > String(a.fields['date']) ? b : a));
-  const f = { ...latest.fields, amount: typeof latest.fields['amount'] === 'number' ? Math.round((latest.fields['amount'] as number) * 100) / 100 : latest.fields['amount'] };
+  const f = { ...latest.fields, amount: typeof latest.fields['amount'] === 'number' ? Math.round((latest.fields['amount']) * 100) / 100 : latest.fields['amount'] };
   void today;
   return { text: message(rule.say, f, matches.length), count: matches.length };
 }

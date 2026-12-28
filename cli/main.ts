@@ -17,27 +17,27 @@
  * Env:  FINANCE_VAULT, NO_COLOR.
  */
 
+import { dealiasAccount } from '../src/account-utils';
+import { deleteBlock, insertTransaction, replaceBlock } from '../src/file-edits';
+import { financeAlerts } from '../src/finance/alerts';
+import { budgetBlockText, budgetFor, budgetOn, saveBudgets } from '../src/finance/budgets';
+import { eventAlerts, eventsOn, setEventTag, UNTAGGED, untaggedRegister } from '../src/finance/events';
+import { goalAlerts, goals, setAsideText, sourceOf } from '../src/finance/goals';
+import type { Ticker } from '../src/finance/investments';
+import { buildModel, DEFAULT_CONFIG, financeConfig, FinanceModel, PeriodId, PERIODS, TxRow } from '../src/finance/model';
+import { PENDING, pendingRegister, register, RegisterRow, tagRegister, txKey, under, withParents } from '../src/finance/register';
+import { buildTransactionText, FormContext, initialValues, splitVirtual } from '../src/form-logic';
+import type { Operation } from '../src/modals';
+import { clearPending, removeTag } from '../src/transaction-utils';
+import { CardId, Visibility } from './cards';
+import { load, Loaded, today } from './load';
+import { AccountPrompt, BudgetEditor, BudgetPicker, CardsMenu, Confirm, Overlay, SetAsideOverlay, SetAsideRow, TxDetail, TxForm } from './overlays';
+import * as P from './panels';
+import { bold, C, cut, dayMonth, dim, fg, inverse, pad, setColor, shortDate, splice, vis } from './term';
 import { spawnSync } from 'child_process';
 import { mkdtempSync, readFileSync, rmSync, unwatchFile, watchFile, writeFileSync } from 'fs';
 import { homedir, tmpdir } from 'os';
 import { dirname, join } from 'path';
-import { financeAlerts } from '../src/finance/alerts';
-import { buildModel, DEFAULT_CONFIG, financeConfig, FinanceModel, PERIODS, PeriodId, TxRow } from '../src/finance/model';
-import { deleteBlock, insertTransaction, replaceBlock } from '../src/file-edits';
-import { clearPending, removeTag } from '../src/transaction-utils';
-import { CardId, Visibility } from './cards';
-import { load, Loaded, today } from './load';
-import { AccountPrompt, BudgetEditor, BudgetPicker, CardsMenu, SetAsideOverlay, SetAsideRow, Confirm, Overlay, TxDetail, TxForm } from './overlays';
-import { PENDING, pendingRegister, register, RegisterRow, tagRegister, txKey, under, withParents } from '../src/finance/register';
-import { budgetBlockText, budgetFor, budgetOn, saveBudgets } from '../src/finance/budgets';
-import { goalAlerts, goals, setAsideText, sourceOf } from '../src/finance/goals';
-import { eventAlerts, eventsOn, setEventTag, UNTAGGED, untaggedRegister } from '../src/finance/events';
-import { buildTransactionText, FormContext, initialValues, splitVirtual } from '../src/form-logic';
-import { dealiasAccount } from '../src/account-utils';
-import type { Operation } from '../src/modals';
-import * as P from './panels';
-import type { Ticker } from '../src/finance/investments';
-import { bold, C, cut, dayMonth, dim, fg, inverse, pad, setColor, shortDate, splice, vis } from './term';
 
 // ------------------------------------------------------------------ args & env
 
@@ -192,7 +192,7 @@ class App {
   private status = '';
   private flash = '';
   private updated = new Date();
-  private show = new Visibility(opt('preset'));
+  private readonly show = new Visibility(opt('preset'));
   private tab: Tab = opt('tab') === 'investments' || opt('ticker') ? 'investments' : 'dashboard';
   /** First trade shown on the Investments tab. */
   private tradeOffset = 0;
@@ -207,7 +207,7 @@ class App {
   /** Account the transactions card is filtered to (a register), if any. */
   private filter = opt('account');
   /** txKey()s of marked register rows. */
-  private marked = new Set<string>();
+  private readonly marked = new Set<string>();
   /** Set when the register was opened from a budget (b): `filter` is its account. */
   private budget?: string;
 
@@ -467,7 +467,7 @@ class App {
   }
 
   private registerRows(): RegisterRow[] {
-    return (this.ctx()?.register?.rows ?? []) as RegisterRow[];
+    return (this.ctx()?.register?.rows ?? []);
   }
 
   private toggleMark(advance: boolean): void {

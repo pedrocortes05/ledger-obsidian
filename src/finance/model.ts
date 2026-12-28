@@ -11,7 +11,7 @@
 
 import { EnhancedTransaction, getPostings } from '../parser';
 import { hasTag } from '../transaction-utils';
-import { budgetOn, BudgetBlock, budgetsIn, budgetStart } from './budgets';
+import { BudgetBlock, budgetOn, budgetsIn, budgetStart } from './budgets';
 import type { Analytics } from './investments';
 import { FlowPosting, HistoryPoint, Position, Valued } from './valuation';
 

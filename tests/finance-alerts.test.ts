@@ -1,10 +1,10 @@
 import { financeAlerts, parseAlertConfig } from '../src/finance/alerts';
-import { parse } from '../src/parser';
-import { settingsWithDefaults } from '../src/settings';
+import { parseBudgets } from '../src/finance/budgets';
+import { parseAnalytics, vsHolding } from '../src/finance/investments';
 import { buildModel, DEFAULT_CONFIG } from '../src/finance/model';
 import { parserValuation } from '../src/finance/valuation';
-import { parseAnalytics, vsHolding } from '../src/finance/investments';
-import { parseBudgets } from '../src/finance/budgets';
+import { parse } from '../src/parser';
+import { settingsWithDefaults } from '../src/settings';
 
 const ledger = `~ Monthly from 2026/01/01
 \tExpenses:Food:Delivery    $400.00

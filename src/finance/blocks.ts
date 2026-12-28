@@ -8,18 +8,18 @@
  *   tab: dashboard | investments
  */
 
-import { MarkdownRenderChild, Modal, normalizePath, parseYaml } from 'obsidian';
 import { LedgerModifier } from '../file-interface';
 import type LedgerPlugin from '../main';
 import { AlertConfig, BUILTIN_DEFAULTS, evaluateRule, FinanceAlert, financeAlerts, postingFields } from './alerts';
 import { CardId, CARDS, presetOf, PRESETS } from './cards';
-import { buildModel, DEFAULT_CONFIG, financeConfig, FinanceModel, PERIODS, PeriodId, TxRow } from './model';
-import { FinanceData, parseAlertSource, todayISO } from './service';
-import { FinanceTab, renderFinance } from './ui/dashboardView';
+import { eventNotes, noteExists } from './eventBlocks';
 import { eventAlerts } from './events';
 import { goalAlerts, goals } from './goals';
-import { eventNotes, noteExists } from './eventBlocks';
+import { buildModel, DEFAULT_CONFIG, financeConfig, FinanceModel, PeriodId, PERIODS, TxRow } from './model';
+import { FinanceData, parseAlertSource, todayISO } from './service';
+import { FinanceTab, renderFinance } from './ui/dashboardView';
 import { button, el } from './ui/dom';
+import { MarkdownRenderChild, Modal, normalizePath, parseYaml } from 'obsidian';
 
 const ICON: Record<string, string> = { bad: '✗', warn: '!', info: 'i' };
 
@@ -44,7 +44,7 @@ export class FinanceDashboardBlock extends MarkdownRenderChild {
   private error?: string;
   private alertConfig?: AlertConfig;
 
-  constructor(el: HTMLElement, private plugin: LedgerPlugin, source: string, private sourcePath: string) {
+  constructor(el: HTMLElement, private readonly plugin: LedgerPlugin, source: string, private readonly sourcePath: string) {
     super(el);
     const p = String(blockOptions(source)['period'] ?? 'month');
     this.period = PERIODS.some((x) => x.id === p) ? (p as PeriodId) : 'month';
@@ -108,7 +108,7 @@ export class FinanceDashboardBlock extends MarkdownRenderChild {
 export class FinanceAlertsBlock extends MarkdownRenderChild {
   private data?: FinanceData;
 
-  constructor(el: HTMLElement, private plugin: LedgerPlugin, private source: string) {
+  constructor(el: HTMLElement, private readonly plugin: LedgerPlugin, private readonly source: string) {
     super(el);
   }
 
@@ -185,7 +185,7 @@ export class FinanceAlertsBlock extends MarkdownRenderChild {
 }
 
 export class FinanceCardsModal extends Modal {
-  constructor(private plugin: LedgerPlugin, private onChange: () => void) {
+  constructor(private readonly plugin: LedgerPlugin, private readonly onChange: () => void) {
     super(plugin.app);
   }
 

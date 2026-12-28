@@ -11,7 +11,6 @@
  * Both redraw when the ledger or a note's frontmatter changes.
  */
 
-import { App, debounce, MarkdownRenderChild, parseYaml, TFile } from 'obsidian';
 import { LedgerModifier } from '../file-interface';
 import type LedgerPlugin from '../main';
 import { EVENT_KEY, EventNote, eventNote, eventTotals, linkTarget } from './events';
@@ -19,6 +18,7 @@ import { DEFAULT_CONFIG } from './model';
 import { RegisterRow, tagRegister } from './register';
 import { money } from './ui/dashboardView';
 import { el, section } from './ui/dom';
+import { App, debounce, MarkdownRenderChild, parseYaml, TFile } from 'obsidian';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const dayLabel = (iso: string) => `${Number(iso.slice(8, 10))} ${MON[Number(iso.slice(5, 7)) - 1]}`;
@@ -73,7 +73,7 @@ abstract class LedgerChild extends MarkdownRenderChild {
 }
 
 export class EventBlock extends LedgerChild {
-  constructor(el: HTMLElement, plugin: LedgerPlugin, private source: string, private sourcePath: string) {
+  constructor(el: HTMLElement, plugin: LedgerPlugin, private readonly source: string, private readonly sourcePath: string) {
     super(el, plugin);
   }
 
@@ -123,7 +123,7 @@ export class EventBlock extends LedgerChild {
 }
 
 export class EventsBlock extends LedgerChild {
-  constructor(el: HTMLElement, plugin: LedgerPlugin, private source: string) {
+  constructor(el: HTMLElement, plugin: LedgerPlugin, private readonly source: string) {
     super(el, plugin);
   }
 
@@ -145,12 +145,12 @@ export class EventsBlock extends LedgerChild {
     }
     // Totals by the notes' own tags, the generic ones left out.
     const byTag = new Map<string, { spent: number; n: number }>();
-    for (const e of all) for (const t of e.note?.tags ?? []) {
+    for (const e of all) {for (const t of e.note?.tags ?? []) {
       if (t === EVENT_KEY || t === 'task' || t === tag) continue;
       const x = byTag.get(t) ?? { spent: 0, n: 0 };
       x.spent += e.spent; x.n++;
       byTag.set(t, x);
-    }
+    }}
     const spent = all.reduce((s, e) => s + e.spent, 0);
     const head = el(section(root, `Events${label ? ` · ${label}` : ''}`), 'div', 'lg-card');
     el(head, 'div', 'lg-event-stat is-spent', `${all.length} events · spent ${money(spent)}`);

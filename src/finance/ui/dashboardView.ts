@@ -6,11 +6,11 @@
  */
 
 import { FinanceAlert } from '../alerts';
-import type { Goal } from '../goals';
 import { CardId, presetOf, PRESETS } from '../cards';
-import { FinanceModel, PERIODS, PeriodId, TxRow } from '../model';
-import { button, el, ring, section, segmented, shape, shortDate, spark, svg } from './dom';
+import type { Goal } from '../goals';
 import { GAIN_PARTS, signedPct, signedUsd, Ticker, usd, vsHolding, WINDOWS } from '../investments';
+import { FinanceModel, PeriodId, PERIODS, TxRow } from '../model';
+import { button, el, ring, section, segmented, shape, shortDate, spark, svg } from './dom';
 
 export type FinanceTab = 'dashboard' | 'investments';
 

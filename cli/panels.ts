@@ -2,8 +2,8 @@
 
 import { FinanceAlert } from '../src/finance/alerts';
 import type { Goal } from '../src/finance/goals';
-import { FinanceModel, TxRow } from '../src/finance/model';
 import { GAIN_PARTS, signedPct, signedUsd, Ticker, usd, vsHolding, WINDOWS } from '../src/finance/investments';
+import { FinanceModel, TxRow } from '../src/finance/model';
 import { Register, txKey } from '../src/finance/register';
 import { bar, BLOCKS, bold, box, C, cut, dayMonth, dim, faint, fg, inverse, pad, padStart, PALETTE, RGB, sparkline, vis } from './term';
 

@@ -5,10 +5,10 @@
  */
 
 import type { FinanceAlert } from '../finance/alerts';
-import type { FinanceModel } from '../finance/model';
 import { BudgetBlock, budgetsIn } from '../finance/budgets';
 import { EventNote, eventTotals } from '../finance/events';
 import type { Goal } from '../finance/goals';
+import type { FinanceModel } from '../finance/model';
 import { EnhancedTransaction, getPostings } from '../parser';
 import React from 'react';
 
@@ -24,7 +24,7 @@ export interface LedgerExtras {
 }
 
 const money = (n: number): string => `${n < 0 ? '−' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const under = (account: string, parent: string) => account === parent || account.startsWith(`${parent}:`);
+const under = (account: string, parent: string): boolean => account === parent || account.startsWith(`${parent}:`);
 const ICON: Record<string, string> = { bad: '✗', warn: '!', info: 'i' };
 
 const RANK: Record<string, number> = { bad: 0, warn: 1, info: 2 };

@@ -231,6 +231,16 @@ export default class LedgerPlugin extends Plugin {
     await this.updateTransactionCache();
   }
 
+  public readonly openLedgerDashboard = async (): Promise<void> => {
+    const ledgerTFile = await this.createLedgerFileIfMissing();
+    const leaf = this.app.workspace.getLeaf(false);
+    await leaf.setViewState({
+      type: LedgerViewType,
+      state: { file: ledgerTFile.path },
+      active: true,
+    });
+  };
+
   private registerDashboard(): void {
     try {
       this.registerView(LedgerViewType, (leaf) => new LedgerView(leaf, this));
@@ -263,16 +273,6 @@ export default class LedgerPlugin extends Plugin {
   private async loadSettings(): Promise<void> {
     this.settings = settingsWithDefaults(await this.loadData());
   }
-
-  public readonly openLedgerDashboard = async (): Promise<void> => {
-    const ledgerTFile = await this.createLedgerFileIfMissing();
-    const leaf = this.app.workspace.getLeaf(false);
-    await leaf.setViewState({
-      type: LedgerViewType,
-      state: { file: ledgerTFile.path },
-      active: true,
-    });
-  };
 
   private readonly generateLedgerFileExampleContent = (): string =>
     `alias a=${this.settings.assetAccountsPrefix}

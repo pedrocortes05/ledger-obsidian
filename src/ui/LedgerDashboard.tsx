@@ -11,6 +11,10 @@ import {
   toISO,
 } from '../date-utils';
 import { LedgerModifier } from '../file-interface';
+import type { FinanceAlert } from '../finance/alerts';
+import { EVENT_KEY } from '../finance/events';
+import type { FinanceModel } from '../finance/model';
+import { renderInvestments } from '../finance/ui/dashboardView';
 import { matchesMetadata, MetadataFilter } from '../metadata';
 import {
   EnhancedTransaction,
@@ -27,13 +31,9 @@ import {
 } from '../transaction-utils';
 import { AccountsList } from './AccountsList';
 import { BudgetTable, TableStyles } from './BudgetTable';
-import { AlertsStrip, EventsTab, LedgerExtras } from './LedgerExtras';
-import { renderInvestments } from '../finance/ui/dashboardView';
-import type { FinanceModel } from '../finance/model';
-import type { FinanceAlert } from '../finance/alerts';
-import { EVENT_KEY } from '../finance/events';
 import { AccountChart, NetWorthChart } from './Charts';
 import { DateRangeSelector } from './DateRangeSelector';
+import { AlertsStrip, EventsTab, LedgerExtras } from './LedgerExtras';
 import { MetadataFilterBar } from './MetadataFilterBar';
 import { MetadataGroups } from './MetadataGroups';
 import { ParseErrors } from './ParseErrors';

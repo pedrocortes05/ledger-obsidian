@@ -1,15 +1,15 @@
 import { getTransactionCache, LedgerModifier } from './file-interface';
+import { financeAlerts } from './finance/alerts';
+import { eventNotes, noteExists } from './finance/eventBlocks';
+import { eventAlerts } from './finance/events';
+import { goalAlerts, goals } from './finance/goals';
+import { buildModel, financeConfig } from './finance/model';
+import { todayISO } from './finance/service';
 import type LedgerPlugin from './main';
 import { TransactionCache } from './parser';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { LedgerDashboard } from './ui/LedgerDashboard';
 import type { LedgerExtras } from './ui/LedgerExtras';
-import { financeAlerts } from './finance/alerts';
-import { eventAlerts } from './finance/events';
-import { eventNotes, noteExists } from './finance/eventBlocks';
-import { goalAlerts, goals } from './finance/goals';
-import { buildModel, financeConfig } from './finance/model';
-import { todayISO } from './finance/service';
 import {
   debounce,
   FileView,

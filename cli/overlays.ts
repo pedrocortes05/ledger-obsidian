@@ -4,15 +4,15 @@
  * and consumes keys; the app draws it over the dashboard.
  */
 
+import { EVENT_KEY, EventNote, eventsOn, linkTarget } from '../src/finance/events';
+import { BudgetLine, TxRow } from '../src/finance/model';
 import {
   accountSuggestions, autofillFromPayee, balancingAmount, buildTransactionText, FormContext, initialValues,
   lineLabel, linesAreUntouched, makeLine, makeMetaRow, metadataValueSuggestions, validateValues, Values,
 } from '../src/form-logic';
 import type { Operation } from '../src/modals';
-import { Commentline, EnhancedTransaction } from '../src/parser';
-import { BudgetLine, TxRow } from '../src/finance/model';
-import { EVENT_KEY, EventNote, eventsOn, linkTarget } from '../src/finance/events';
 import type { TransactionCache } from '../src/parser';
+import { Commentline, EnhancedTransaction } from '../src/parser';
 import { ISettings } from '../src/settings';
 import { emptyTransaction, TxType } from '../src/transaction-utils';
 import { CARDS, PRESETS, Visibility } from './cards';
@@ -40,9 +40,9 @@ const BACKSPACE = ['\x7f', '\b'];
 
 export class CardsMenu implements Overlay {
   private at = 0;
-  private items: ({ kind: 'preset'; id: string; label: string } | { kind: 'card'; id: typeof CARDS[number]['id']; label: string; key: string })[];
+  private readonly items: ({ kind: 'preset'; id: string; label: string } | { kind: 'card'; id: typeof CARDS[number]['id']; label: string; key: string })[];
 
-  constructor(private v: Visibility) {
+  constructor(private readonly v: Visibility) {
     this.items = [
       ...PRESETS.map((p) => ({ kind: 'preset' as const, id: p.id, label: p.label })),
       ...CARDS.map((c) => ({ kind: 'card' as const, id: c.id, label: c.label, key: c.key })),
@@ -82,7 +82,7 @@ export class CardsMenu implements Overlay {
 // ------------------------------------------------------------------ confirm
 
 export class Confirm implements Overlay {
-  constructor(private title: string, private question: string[]) {}
+  constructor(private readonly title: string, private readonly question: string[]) {}
 
   render(width: number): string[] {
     return box(this.title, [...this.question, '', faint('y yes · n / esc no')], Math.min(width, 80));
@@ -103,7 +103,7 @@ export type DetailAction = 'review' | 'edit' | 'raw' | 'delete' | 'clone';
 export class TxDetail implements Overlay {
   action?: DetailAction;
 
-  constructor(private row: TxRow) {}
+  constructor(private readonly row: TxRow) {}
 
   render(width: number): string[] {
     const w = Math.min(width, 96);
@@ -168,20 +168,20 @@ function rankMatches(pool: string[], query: string, n = 5): string[] {
  */
 export class TxForm implements Overlay {
   private values: Values;
-  private leading: Commentline[];
+  private readonly leading: Commentline[];
   private at = 0;
   private pick = 0;
   private error = '';
   private autofilled = '';
   private reviewing = false;
   /** Raw text of each metadata row, so "key:" can be typed before its value. */
-  private metaText = new Map<number, string>();
+  private readonly metaText = new Map<number, string>();
   /** The text that will be written; set once validated. */
   text?: string;
   /** Event notes, so ctrl-e can tag the event happening on the transaction's date. */
   events: EventNote[] = [];
 
-  constructor(private cache: TransactionCache, private settings: ISettings, readonly operation: Operation, readonly original?: EnhancedTransaction, init: QuickInit = {}) {
+  constructor(private readonly cache: TransactionCache, private readonly settings: ISettings, readonly operation: Operation, readonly original?: EnhancedTransaction, init: QuickInit = {}) {
     const { values, leadingComments } = initialValues(this.ctx(), operation === 'new' ? { txType: init.type, payee: init.payee } : undefined);
     this.values = values;
     this.leading = leadingComments;
@@ -450,7 +450,7 @@ export class AccountPrompt implements Overlay {
   private pick = 0;
 
   /** allowNew: a full account typed with ":" is used as typed, even if it doesn't exist yet. */
-  constructor(private title: string, private hint: string, private pool: string[], initial = '', private allowNew = false) {
+  constructor(private readonly title: string, private readonly hint: string, private readonly pool: string[], initial = '', private readonly allowNew = false) {
     this.value = initial;
   }
 
@@ -497,7 +497,7 @@ export class BudgetPicker implements Overlay {
   action: 'show' | 'edit' = 'show';
   private at = 0;
 
-  constructor(private budgets: BudgetLine[], private label: string, current?: string) {
+  constructor(private readonly budgets: BudgetLine[], private readonly label: string, current?: string) {
     this.at = Math.max(0, budgets.findIndex((b) => b.account === current));
   }
 
@@ -537,13 +537,13 @@ export class BudgetPicker implements Overlay {
  */
 export class BudgetEditor implements Overlay {
   from: string;
-  private rows: { account: string; amount: string }[];
+  private readonly rows: { account: string; amount: string }[];
   /** 0 is the date, then one per budget, then "add a budget". */
   private at = 1;
   private adding?: { q: string; pick: number };
   private error = '';
 
-  constructor(current: Record<string, number>, from: string, private pool: string[], private starts: string[]) {
+  constructor(current: Record<string, number>, from: string, private readonly pool: string[], private readonly starts: string[]) {
     this.from = from.replace(/-/g, '/');
     this.rows = Object.entries(current).map(([account, v]) => ({ account, amount: String(v) }));
   }
@@ -659,10 +659,10 @@ export interface SetAsideRow {
 export class SetAsideOverlay implements Overlay {
   goal: string;
   private at = 0;
-  private amounts = new Map<string, string>();
+  private readonly amounts = new Map<string, string>();
   error = '';
 
-  constructor(private goals: string[], private rows: SetAsideRow[]) {
+  constructor(private readonly goals: string[], private readonly rows: SetAsideRow[]) {
     this.goal = goals[0] ?? '';
   }
 

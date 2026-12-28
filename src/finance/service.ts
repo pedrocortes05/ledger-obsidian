@@ -8,13 +8,13 @@
  * changes, so several open dashboards share one set of ledger runs.
  */
 
-import { FileSystemAdapter, normalizePath, parseYaml, Platform, TFile } from 'obsidian';
 import type LedgerPlugin from '../main';
 import { AlertConfig, parseAlertConfig } from './alerts';
 import { BudgetBlock, parseBudgets } from './budgets';
 import { analyticsPath, parseAnalytics } from './investments';
 import { financeConfig } from './model';
 import { baseArgs, parserValuation, Runner, valuate, Valued } from './valuation';
+import { FileSystemAdapter, normalizePath, parseYaml, Platform, TFile } from 'obsidian';
 
 export interface FinanceData {
   valued: Valued;
@@ -44,9 +44,9 @@ export class FinanceService {
   private data?: Promise<FinanceData>;
   private stamp = '';
   private binary?: string;
-  private listeners = new Set<() => void>();
+  private readonly listeners = new Set<() => void>();
 
-  constructor(private plugin: LedgerPlugin) {}
+  constructor(private readonly plugin: LedgerPlugin) {}
 
   /** fn runs whenever the data may have changed; returns the unsubscribe. */
   subscribe(fn: () => void): () => void {

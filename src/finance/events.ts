@@ -9,8 +9,8 @@
  */
 
 import { EnhancedTransaction, getPostings } from '../parser';
-import type { FinanceAlert } from './alerts';
 import { hasTag } from '../transaction-utils';
+import type { FinanceAlert } from './alerts';
 import { Register, RegisterRow, tagRegister } from './register';
 
 export const EVENT_KEY = 'event';

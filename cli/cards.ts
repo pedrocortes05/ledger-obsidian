@@ -4,10 +4,10 @@
  * its own choice in the plugin settings, which the terminal never writes.
  */
 
+import { CardId, CARDS, PRESETS } from '../src/finance/cards';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { homedir } from 'os';
 import { dirname, join } from 'path';
-import { CardId, CARDS, PRESETS } from '../src/finance/cards';
 
 export type { CardId } from '../src/finance/cards';
 export { CARDS, PRESETS } from '../src/finance/cards';

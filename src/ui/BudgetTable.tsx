@@ -1,7 +1,7 @@
 import { makeBudgetRows, PostingPredicate } from '../balance-utils';
 import { TransactionCache } from '../parser';
-import { GoalsSection, LedgerExtras, MonthlyBudgets } from './LedgerExtras';
 import { formatSigned } from './Charts';
+import { GoalsSection, LedgerExtras, MonthlyBudgets } from './LedgerExtras';
 import React from 'react';
 import styled from 'styled-components';
 

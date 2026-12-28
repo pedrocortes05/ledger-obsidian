@@ -14,7 +14,7 @@ export class RuleError extends Error {}
 
 // ------------------------------------------------------------------ parser
 
-type Tok = { t: 'id' | 'num' | 'str' | 'op' | 'lp' | 'rp' | 'and' | 'or' | 'not'; v: string };
+interface Tok { t: 'id' | 'num' | 'str' | 'op' | 'lp' | 'rp' | 'and' | 'or' | 'not'; v: string }
 
 function tokenize(src: string): Tok[] {
   const out: Tok[] = [];
